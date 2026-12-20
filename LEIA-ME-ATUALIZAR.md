@@ -129,11 +129,15 @@ valores em nenhum arquivo nem no GitHub):
 - `ENCRYPTION_KEY` — precisa ser a **mesma** de antes, senão as chaves
   já salvas dos usuários não descriptografam.
 - `DATABASE_URL` — banco Postgres do Render.
-- `ADMIN_EMAIL` — nome mantido por compatibilidade.
+- `ADMIN_EMAIL` — precisa ser o mesmo e-mail usado no login do Renato;
+  é ele que libera o Painel Admin para essa conta.
 
 ## Depois do deploy, teste assim
 
-1. Abra o link do painel, faça login com a sua conta.
+1. Abra o link do painel e faça **logout e login de novo** com a sua
+   conta. Isso ativa o Painel Admin se o `ADMIN_EMAIL` do Render for o
+   mesmo e-mail do seu login; confira só o nome/valor dessa variável no
+   Render, sem colar o valor em arquivo nenhum.
 2. Confira suas configurações no painel e ajuste para igual à local, se
    o banco tiver guardado valores antigos: timeframe 5min, janela 24,
    líderes 4, seguidores 6, similaridade mínima 70, atualização 240.

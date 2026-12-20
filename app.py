@@ -338,6 +338,22 @@ def valid_email(email):
     return len(email) <= 254 and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) is not None
 
 
+def is_configured_admin_email(email):
+    admin_email = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+    return bool(admin_email) and (email or "").strip().lower() == admin_email
+
+
+def promote_if_configured_admin(user):
+    """Promove somente a conta cujo e-mail corresponde ao ADMIN_EMAIL."""
+    if user and not user.is_admin and is_configured_admin_email(user.email):
+        user.is_admin = True
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            app.logger.exception("Erro ao promover a conta configurada como admin.")
+
+
 def api_error(message, status=400):
     return jsonify({"success": False, "error": message}), status
 
@@ -364,7 +380,11 @@ def register():
             flash("Este e-mail já está cadastrado.", "danger")
         else:
             try:
-                user = User(email=email, password_hash=generate_password_hash(password))
+                user = User(
+                    email=email,
+                    password_hash=generate_password_hash(password),
+                    is_admin=is_configured_admin_email(email),
+                )
                 db.session.add(user)
                 db.session.flush()
                 db.session.add(UserSettings(user_id=user.id))
@@ -387,6 +407,7 @@ def login():
         password = request.form.get("password", "")
         user = User.query.filter_by(email=email).first()
         if user and user.is_active_account and check_password_hash(user.password_hash, password):
+            promote_if_configured_admin(user)
             login_user(user)
             return redirect(url_for("index"))
         flash("E-mail/senha inválidos ou conta bloqueada.", "danger")
