@@ -85,6 +85,11 @@
                                     <td>
                                         {% if user.is_active_account %}
                                             <span class="status-badge active-badge">Ativa</span>
+                                            {% if not user.is_admin and not user.trial_auto_block_done and user.trial_expires_at %}
+                                                <div class="muted">Teste até {{ user.trial_expires_at.strftime('%d/%m/%Y') }}</div>
+                                            {% endif %}
+                                        {% elif user.trial_auto_block_done and not user.is_admin %}
+                                            <span class="status-badge blocked-badge">Bloqueada (teste vencido)</span>
                                         {% else %}
                                             <span class="status-badge blocked-badge">Bloqueada</span>
                                         {% endif %}

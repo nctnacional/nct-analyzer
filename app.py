@@ -15,6 +15,7 @@ from flask_login import (
     login_required, current_user,
 )
 from flask_wtf.csrf import CSRFProtect
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -124,17 +125,42 @@ _analysis_locks_guard = threading.Lock()
 _last_attempt_at = {}
 
 
+# Teste gratuito: cadastro entra na hora e, 7 dias depois, a conta é
+# bloqueada automaticamente UMA única vez. O admin libera no Painel Admin
+# e, depois disso, só bloqueio manual. Admin nunca é bloqueado sozinho.
+TRIAL_DAYS = 7
+TRIAL_EXPIRED_MESSAGE = (
+    "Seu período de teste de 7 dias terminou. "
+    "Fale com o administrador para reativar seu acesso."
+)
+
+
 class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     email = db.Column(db.String(254), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
     is_admin = db.Column(db.Boolean, nullable=False, default=False)
     is_active_account = db.Column(db.Boolean, nullable=False, default=True)
+    # True depois que o bloqueio automático dos 7 dias já aconteceu (ou
+    # quando o admin libera uma conta que já passou dos 7 dias). É isso
+    # que garante que o bloqueio automático só acontece uma vez.
+    trial_auto_block_done = db.Column(
+        db.Boolean, nullable=False, default=False, server_default=db.false()
+    )
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     settings = db.relationship("UserSettings", backref="user", uselist=False, cascade="all, delete-orphan")
 
     def get_id(self):
         return str(self.id)
+
+    @property
+    def trial_expires_at(self):
+        if not self.created_at:
+            return None
+        created = self.created_at
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        return created.astimezone(timezone.utc) + timedelta(days=TRIAL_DAYS)
 
 
 class UserSettings(db.Model):
@@ -159,8 +185,36 @@ class UserSettings(db.Model):
     last_results_json = db.Column(db.JSON, nullable=False, default=dict)
 
 
+def ensure_trial_column():
+    """Migração automática e segura da coluna do teste de 7 dias.
+
+    Sem Alembic: se a tabela de usuários já existia sem a coluna nova,
+    adiciona com ALTER TABLE (SQLite e Postgres), sem apagar dados.
+    Contas existentes ganham False. Rodar de novo não faz nada.
+    """
+    inspector = inspect(db.engine)
+    if "user" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("user")}
+    if "trial_auto_block_done" in columns:
+        return
+    try:
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                'ALTER TABLE "user" ADD COLUMN trial_auto_block_done '
+                "BOOLEAN NOT NULL DEFAULT FALSE"
+            ))
+    except SQLAlchemyError:
+        # Outro processo pode ter criado a coluna ao mesmo tempo.
+        inspector = inspect(db.engine)
+        columns = {column["name"] for column in inspector.get_columns("user")}
+        if "trial_auto_block_done" not in columns:
+            raise
+
+
 with app.app_context():
     db.create_all()
+    ensure_trial_column()
 
 
 @login_manager.user_loader
@@ -171,14 +225,68 @@ def load_user(user_id):
         return None
 
 
+def trial_expired(user, now=None):
+    """True se já passaram os 7 dias desde o cadastro."""
+    expires_at = user.trial_expires_at if user else None
+    if expires_at is None:
+        return False
+    return (now or datetime.now(timezone.utc)) >= expires_at
+
+
+def _mark_trial_auto_block(user, now=None):
+    """Bloqueia se venceu o teste e o automático ainda não aconteceu.
+
+    Não faz commit (quem chama decide). Retorna True se bloqueou agora.
+    Bloqueio/liberação manual antes do dia 7 não consome o automático:
+    a flag só vira True quando o bloqueio automático acontece.
+    """
+    if (
+        not user
+        or user.is_admin
+        or is_configured_admin_email(user.email)
+        or user.trial_auto_block_done
+        or not user.is_active_account
+        or not trial_expired(user, now)
+    ):
+        return False
+    user.is_active_account = False
+    user.trial_auto_block_done = True
+    if user.settings:
+        user.settings.analysis_enabled = False
+    return True
+
+
+def apply_trial_auto_block(user, now=None):
+    """Aplica o bloqueio automático dos 7 dias, com commit. Uma vez só."""
+    if not _mark_trial_auto_block(user, now):
+        return False
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Erro ao bloquear conta com teste vencido.")
+        return False
+    return True
+
+
+def blocked_account_message(user):
+    if user and user.trial_auto_block_done and not user.is_admin:
+        return TRIAL_EXPIRED_MESSAGE
+    return "Esta conta está bloqueada."
+
+
 @app.before_request
 def require_active_account():
-    if current_user.is_authenticated and not current_user.is_active_account:
-        logout_user()
-        if request.path.startswith("/api/"):
-            return jsonify({"success": False, "error": "Esta conta está bloqueada."}), 403
-        flash("Esta conta está bloqueada.", "danger")
-        return redirect(url_for("login"))
+    if current_user.is_authenticated:
+        # Se o teste vencer com o painel aberto, bloqueia e desloga.
+        apply_trial_auto_block(current_user)
+        if not current_user.is_active_account:
+            message = blocked_account_message(current_user)
+            logout_user()
+            if request.path.startswith("/api/"):
+                return jsonify({"success": False, "error": message}), 403
+            flash(message, "danger")
+            return redirect(url_for("login"))
     return None
 
 
@@ -408,10 +516,16 @@ def login():
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
         user = User.query.filter_by(email=email).first()
-        if user and user.is_active_account and check_password_hash(user.password_hash, password):
+        if user and check_password_hash(user.password_hash, password):
             promote_if_configured_admin(user)
-            login_user(user)
-            return redirect(url_for("index"))
+            # Venceu os 7 dias: bloqueia agora (uma única vez) e avisa.
+            apply_trial_auto_block(user)
+            if user.is_active_account:
+                login_user(user)
+                return redirect(url_for("index"))
+            if user.trial_auto_block_done and not user.is_admin:
+                flash(TRIAL_EXPIRED_MESSAGE, "danger")
+                return render_template("login.html")
         flash("E-mail/senha inválidos ou conta bloqueada.", "danger")
     return render_template("login.html")
 
@@ -427,7 +541,12 @@ def logout():
 @app.route("/dashboard")
 @login_required
 def dashboard():
-    return render_template("dashboard.html")
+    settings = UserSettings.query.filter_by(user_id=current_user.id).first()
+    has_api_key = bool(settings and any([
+        settings.api_key_1, settings.api_key_2,
+        settings.api_key_3, settings.api_key_4,
+    ]))
+    return render_template("dashboard.html", has_api_key=has_api_key)
 
 
 @app.route('/api/config', methods=['GET', 'POST'])
@@ -672,6 +791,14 @@ def api_state():
 @admin_required
 def admin():
     users = User.query.order_by(User.created_at.desc()).all()
+    # Varredura: conta vencida já aparece bloqueada na lista, mesmo se a
+    # pessoa nunca tentou entrar depois dos 7 dias.
+    if any([_mark_trial_auto_block(user) for user in users]):
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            app.logger.exception("Erro na varredura de testes vencidos do admin.")
     return render_template("admin.html", users=users)
 
 
@@ -689,6 +816,11 @@ def admin_user_status(user_id):
     user.is_active_account = active
     if not active and user.settings:
         user.settings.analysis_enabled = False
+    if active and not user.is_admin and trial_expired(user):
+        # Liberou conta que já passou dos 7 dias (inclusive se ela estava
+        # bloqueada manualmente no dia 7 e o automático não rodou): marca
+        # como feito para nunca mais bloquear sozinho, só manualmente.
+        user.trial_auto_block_done = True
     try:
         db.session.commit()
     except SQLAlchemyError:

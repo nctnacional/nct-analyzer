@@ -149,7 +149,7 @@
                         <p id="statusText" class="text-xs font-bold text-white mb-2">Desligada</p>
                         <div class="flex gap-2">
                             <button id="start-analysis" type="button" aria-pressed="false" class="flex-1 py-1 rounded bg-slate-700/60 hover:bg-slate-600 text-slate-300 font-semibold text-[10px] cursor-pointer transition">INICIAR</button>
-                            <button id="stop-analysis" type="button" disabled aria-pressed="true" class="flex-1 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-semibold text-[10px] shadow-lg shadow-rose-600/30 ring-1 ring-rose-400/60 cursor-not-allowed transition">PARAR</button>
+                            <button id="stop-analysis" type="button" disabled aria-pressed="true" class="flex-1 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-semibold text-[10px] shadow-lg shadow-rose-600/30 ring-1 ring-rose-400/60 cursor-not-allowed transition">DESLIGADO</button>
                         </div>
                     </div>
 
@@ -252,6 +252,44 @@
                             </div>
                         </div>
                     </div>
+                    <!-- TUTORIAL: COMO PEGAR A CHAVE API GRATUITA -->
+                    <details id="api-key-tutorial" {% if not has_api_key %}open{% endif %} class="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/5">
+                        <summary class="cursor-pointer select-none px-3 py-2.5 text-xs font-bold text-amber-400 hover:text-amber-300 transition">
+                            📘 Como pegar sua chave API gratuita (passo a passo)
+                        </summary>
+                        <div class="px-3 pb-3 text-xs leading-relaxed text-slate-300 space-y-3">
+                            <p>O painel usa os dados da <strong class="text-white">Twelve Data</strong> e cada pessoa usa a própria chave. É grátis, leva uns 5 minutos e o plano <strong class="text-white">Basic</strong> não pede cartão.</p>
+
+                            <div class="flex flex-col sm:flex-row gap-2">
+                                <a href="https://twelvedata.com/register" target="_blank" rel="noopener noreferrer" class="flex-1 text-center px-3 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold text-xs transition">
+                                    1. Criar conta grátis na Twelve Data ↗
+                                </a>
+                                <a href="https://twelvedata.com/account/api-keys" target="_blank" rel="noopener noreferrer" class="flex-1 text-center px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition">
+                                    2. Abrir a página da minha chave (API Keys) ↗
+                                </a>
+                            </div>
+
+                            <ol class="list-decimal list-inside space-y-1.5 marker:text-amber-400 marker:font-bold">
+                                <li>Clique no botão <strong class="text-white">1</strong> e crie a conta com nome, e-mail e senha de pelo menos 8 caracteres (ou entre com o Google). Clique em <em>Create account</em>.</li>
+                                <li>Confirme o cadastro no seu e-mail, se a Twelve Data pedir. Olhe também a caixa de spam.</li>
+                                <li>Com a conta logada, clique no botão <strong class="text-white">2</strong> para abrir a página da sua chave.</li>
+                                <li>Se a chave estiver escondida, clique em <strong class="text-white">Reveal</strong> (mostrar) e copie a chave inteira, sem espaços.</li>
+                                <li>Volte aqui no painel e cole a chave no campo <strong class="text-white">API 01</strong>, logo acima.</li>
+                                <li>Clique em <strong class="text-white">Salvar</strong> e depois em <strong class="text-white">Testar</strong>. Se a conexão for confirmada, está tudo certo.</li>
+                                <li>Clique em <strong class="text-emerald-400">INICIAR</strong> para ligar a análise e deixe o painel aberto: ele atualiza sozinho no tempo configurado.</li>
+                            </ol>
+
+                            <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-3 space-y-1.5 text-[11px] text-slate-400">
+                                <p>✅ <strong class="text-slate-200">1 chave já funciona.</strong> Até 4 são opcionais: se uma bater o limite gratuito, o painel pula sozinho para a próxima.</p>
+                                <p>📊 Limite do plano Basic: <strong class="text-slate-200">8 consultas por minuto e 800 por dia</strong>.</p>
+                                <p>🔒 <strong class="text-slate-200">Não compartilhe sua chave</strong> com ninguém e não mande print dela. Cada pessoa deve usar a própria.</p>
+                                <p>⏳ O acesso novo tem <strong class="text-slate-200">teste de 7 dias</strong>. Depois disso ele bloqueia e é só falar com o administrador para reativar.</p>
+                                <p>⚠️ Deu erro no teste? Confira se copiou a chave inteira, sem espaço no começo ou no fim, e se confirmou o e-mail.</p>
+                            </div>
+
+                            <p class="text-[11px] text-slate-500">O painel é uma ferramenta de análise e não garante resultado em operações. Opere sempre com gestão de risco.</p>
+                        </div>
+                    </details>
                 </div>
 
                 <!-- LÍDERES E SEGUIDORES (mesmas informações da versão local) -->

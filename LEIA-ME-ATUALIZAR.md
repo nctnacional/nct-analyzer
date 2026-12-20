@@ -23,6 +23,14 @@ investimento, não garante resultado e mercado envolve risco real.
   tratamento de erro sem derrubar a análise inteira.
 - O `Procfile` foi corrigido para `web: gunicorn app:app`
   (antes estava `app:application`, que não existe no código).
+- Teste de 7 dias: o cadastro novo entra na hora e, 7 dias depois, a
+  conta é bloqueada automaticamente uma única vez (sem excluir). Você
+  libera a conta no Painel Admin (botão Liberar) e, depois disso, ela só
+  é bloqueada manualmente. Sua conta de admin nunca é bloqueada sozinha.
+- Tutorial da chave API dentro do painel, logo abaixo dos campos das
+  chaves: abre sozinho para quem ainda não tem chave e fica recolhido
+  para quem já tem, com links para criar a conta grátis na Twelve Data
+  e abrir a página da chave.
 
 - A tela online mostra as mesmas informações da versão local por líder
   (movimento, score, força, início, força inicial e seguidores com

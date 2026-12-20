@@ -292,6 +292,8 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    let tutorialStateInitialized = false;
+
     function updateKeyStatuses(config = {}) {
         const keys = config.api_keys || [];
         let configuredCount = 0;
@@ -322,6 +324,17 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         updateKeysCard(configuredCount);
+
+        // Tutorial da chave: aberto para quem ainda não tem chave,
+        // recolhido para quem já tem. Só no primeiro carregamento,
+        // para não fechar/abrir sozinho enquanto a pessoa lê.
+        if (!tutorialStateInitialized) {
+            tutorialStateInitialized = true;
+            const tutorial = $("api-key-tutorial");
+            if (tutorial) {
+                tutorial.open = configuredCount === 0;
+            }
+        }
     }
 
     async function loadConfig() {
@@ -636,9 +649,10 @@ document.addEventListener("DOMContentLoaded", () => {
         const startButton = $("start-analysis");
         const stopButton = $("stop-analysis");
 
-        // Cor reflete o estado atual: ligada = INICIAR verde
-        // destacado; desligada = PARAR vermelho destacado.
-        // O outro botão fica apagado/neutro (e clicável).
+        // Cor e texto refletem o estado atual: o botão destacado
+        // mostra o estado (ligada = "LIGADO" verde; desligada =
+        // "DESLIGADO" vermelho) e o outro, apagado/neutro e
+        // clicável, mostra a ação ("PARAR" / "INICIAR").
         const stateClasses = [
             "bg-sky-600", "hover:bg-sky-500",
             "bg-emerald-600", "hover:bg-emerald-500",
@@ -666,6 +680,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         if (startButton) {
+            startButton.textContent = analysisEnabled ? "LIGADO" : "INICIAR";
             startButton.disabled = analysisEnabled;
             applyButtonState(startButton, analysisEnabled, [
                 "bg-emerald-600", "hover:bg-emerald-500",
@@ -675,6 +690,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         if (stopButton) {
+            stopButton.textContent = analysisEnabled ? "PARAR" : "DESLIGADO";
             stopButton.disabled = !analysisEnabled;
             applyButtonState(stopButton, !analysisEnabled, [
                 "bg-rose-600", "hover:bg-rose-500",
@@ -736,6 +752,9 @@ document.addEventListener("DOMContentLoaded", () => {
             );
         } finally {
             setLoading(button, false);
+            // Reaplica texto/cor/disabled do estado (o setLoading
+            // restaura o texto antigo e reabilita o botão).
+            setAnalysisStatus(analysisEnabled);
             await refreshState();
         }
     }
