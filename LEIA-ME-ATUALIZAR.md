@@ -21,8 +21,11 @@ investimento, não garante resultado e mercado envolve risco real.
 - A coleta usa a lógica robusta da versão local: lote de pares, troca
   automática para a próxima chave do usuário em erro de limite/chave e
   tratamento de erro sem derrubar a análise inteira.
-- O `Procfile` foi corrigido para `web: gunicorn app:app`
-  (antes estava `app:application`, que não existe no código).
+- O `Procfile` foi corrigido (antes estava `app:application`, que não
+  existe no código) e agora atende vários usuários ao mesmo tempo:
+  `web: gunicorn --workers 1 --threads 8 --timeout 120 app:app`.
+  Enquanto a análise de um usuário espera a resposta da Twelve Data,
+  os outros continuam sendo atendidos, sem fila e sem custo extra.
 - Teste de 7 dias: o cadastro novo entra na hora e, 7 dias depois, a
   conta é bloqueada automaticamente uma única vez (sem excluir). Você
   libera a conta no Painel Admin (botão Liberar) e, depois disso, ela só
@@ -47,7 +50,7 @@ nct-analyzer/                  <- raiz do repositório
 ├── .env.example               <- só nomes de variáveis, sem valores reais
 ├── .gitignore
 ├── LEIA-ME-ATUALIZAR.md      <- este guia (opcional no GitHub)
-├── Procfile                   <- web: gunicorn app:app
+├── Procfile                   <- web: gunicorn --workers 1 --threads 8 --timeout 120 app:app
 ├── README.md
 ├── analyzer.py
 ├── app.py
@@ -116,7 +119,7 @@ Só precisa destes ajustes:
    - [ ] Não há `.env`, arquivo `.db`, `__pycache__`, `.pyc`, backup
          (`.backup`, `.zip`) nem arquivo com código estranho no nome
          (ex.: `app-d7c46724.py`) dentro da pasta que vai subir.
-   - [ ] O `Procfile` contém uma linha só: `web: gunicorn app:app`.
+   - [ ] O `Procfile` contém uma linha só: `web: gunicorn --workers 1 --threads 8 --timeout 120 app:app`.
 6. **Rode o `atualizar.bat`** com dois cliques, dentro da pasta do
    repositório. Quando ele pedir a mensagem do commit, pode usar:
    `Corrige analise online igual a local e roda so com painel aberto`
@@ -126,7 +129,8 @@ Só precisa destes ajustes:
 8. **Confira no Render**: abra o serviço, veja a aba de eventos/deploy e
    aguarde o deploy terminar sem erro. Se o comando de início tiver sido
    alterado manualmente no painel do Render, ele precisa ser
-   `gunicorn app:app` (ou ficar vazio para usar o `Procfile`).
+   `gunicorn --workers 1 --threads 8 --timeout 120 app:app`
+   (ou ficar vazio para usar o `Procfile`).
 
 ## Variáveis de ambiente no Render (só os nomes)
 

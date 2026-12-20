@@ -16,7 +16,7 @@ from flask_login import (
 )
 from flask_wtf.csrf import CSRFProtect
 from sqlalchemy import inspect, text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.security import generate_password_hash, check_password_hash
 
 from data_source import TwelveDataSource, clear_key_cooldowns
@@ -118,7 +118,8 @@ DEFAULT_CONFIG = {
     "pair_filter": PAIR_FILTER,
     "pairs": list(DEFAULT_PAIRS),
 }
-# Trava por usuário + registro da última tentativa (em memória, um worker).
+# Trava por usuário + registro da última tentativa (em memória, um worker
+# com várias threads: o guard protege os dois dicionários).
 # A última análise concluída fica no banco (last_analysis_at).
 _analysis_locks = {}
 _analysis_locks_guard = threading.Lock()
@@ -296,7 +297,13 @@ def get_settings(user_id=None):
     if settings is None:
         settings = UserSettings(user_id=uid)
         db.session.add(settings)
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            # Pedido simultâneo do mesmo usuário criou antes (threads):
+            # usa a linha que já existe em vez de dar erro 500.
+            db.session.rollback()
+            settings = UserSettings.query.filter_by(user_id=uid).first()
     return settings
 
 
@@ -353,7 +360,8 @@ def _next_analysis_at(settings):
     last = _as_utc(settings.last_analysis_at)
     if last:
         candidates.append(last + timedelta(seconds=interval))
-    attempt = _last_attempt_at.get(settings.user_id)
+    with _analysis_locks_guard:
+        attempt = _last_attempt_at.get(settings.user_id)
     if attempt:
         candidates.append(attempt + timedelta(seconds=interval))
     return max(candidates) if candidates else None
@@ -384,7 +392,8 @@ def run_analysis_if_due(settings):
         next_at = _next_analysis_at(settings)
         if next_at and now < next_at:
             return "aguardando"
-        _last_attempt_at[settings.user_id] = now
+        with _analysis_locks_guard:
+            _last_attempt_at[settings.user_id] = now
         keys = [k.strip() for k in get_user_api_keys(settings)
                 if isinstance(k, str) and k.strip() and k.strip() != "••••••••••••••••"]
         if not keys:
@@ -552,11 +561,7 @@ def dashboard():
 @app.route('/api/config', methods=['GET', 'POST'])
 @login_required
 def api_config():
-    user_settings = UserSettings.query.filter_by(user_id=current_user.id).first()
-    if not user_settings:
-        user_settings = UserSettings(user_id=current_user.id)
-        db.session.add(user_settings)
-        db.session.commit()
+    user_settings = get_settings()
 
     if request.method == 'POST':
         data = request.get_json(silent=True) or {}
