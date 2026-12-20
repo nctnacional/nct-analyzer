@@ -1,9 +1,9 @@
 import os
+import secrets
 import re
 import logging
 import threading
-import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from functools import wraps
 
 import click
@@ -30,10 +30,10 @@ secret_key = os.environ.get("SECRET_KEY", "").strip()
 if not secret_key:
     if os.environ.get("RENDER") or os.environ.get("FLASK_ENV") == "production":
         raise RuntimeError("Defina SECRET_KEY nas variáveis de ambiente do serviço.")
-    secret_key = "dev-only-change-this-secret-key"
+    secret_key = secrets.token_hex(32)  # temporária, só desenvolvimento local
 app.config["SECRET_KEY"] = secret_key
 
-app.config["WTF_CSRF_ENABLED"] = False
+app.config["WTF_CSRF_ENABLED"] = True
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("RENDER"))
@@ -99,6 +99,29 @@ def mask_secret(value):
 DEFAULT_PAIRS = ["EUR/USD", "GBP/USD", "USD/JPY", "USD/CHF", "AUD/USD", "USD/CAD", "NZD/USD"]
 ALLOWED_TIMEFRAMES = {"1min", "5min", "15min", "30min", "1h"}
 API_KEY_FIELDS = ["api_key_1", "api_key_2", "api_key_3", "api_key_4"]
+# Padrões iguais aos da versão local (config.json). max_pairs_per_scan e
+# pair_filter não são colunas novas: são constantes da varredura, para não
+# quebrar o banco existente.
+MAX_PAIRS_PER_SCAN = 6
+PAIR_FILTER = "major"
+DEFAULT_CONFIG = {
+    "timeframe": "5min",
+    "window_candles": 24,
+    "leaders": 4,
+    "followers_per_leader": 6,
+    "min_similarity": 70.0,
+    "closed_candles_only": True,
+    "update_seconds": 240,
+    "automatic_pairs": True,
+    "max_pairs_per_scan": MAX_PAIRS_PER_SCAN,
+    "pair_filter": PAIR_FILTER,
+    "pairs": list(DEFAULT_PAIRS),
+}
+# Trava por usuário + registro da última tentativa (em memória, um worker).
+# A última análise concluída fica no banco (last_analysis_at).
+_analysis_locks = {}
+_analysis_locks_guard = threading.Lock()
+_last_attempt_at = {}
 
 
 class User(UserMixin, db.Model):
@@ -121,8 +144,8 @@ class UserSettings(db.Model):
     window_candles = db.Column(db.Integer, nullable=False, default=24)
     leaders = db.Column(db.Integer, nullable=False, default=4)
     followers_per_leader = db.Column(db.Integer, nullable=False, default=6)
-    min_similarity = db.Column(db.Float, nullable=False, default=85.0)
-    update_seconds = db.Column(db.Integer, nullable=False, default=180)
+    min_similarity = db.Column(db.Float, nullable=False, default=70.0)
+    update_seconds = db.Column(db.Integer, nullable=False, default=240)
     closed_candles_only = db.Column(db.Boolean, nullable=False, default=True)
     automatic_pairs = db.Column(db.Boolean, nullable=False, default=True)
     pairs_json = db.Column(db.JSON, nullable=False, default=lambda: list(DEFAULT_PAIRS))
@@ -180,11 +203,124 @@ def settings_to_dict(settings):
         "closed_candles_only": settings.closed_candles_only,
         "automatic_pairs": settings.automatic_pairs,
         "pairs": settings.pairs_json or list(DEFAULT_PAIRS),
+        "max_pairs_per_scan": MAX_PAIRS_PER_SCAN,
+        "pair_filter": PAIR_FILTER,
     }
 
 
 def get_user_api_keys(settings):
     return [decrypt_secret(getattr(settings, name)) for name in API_KEY_FIELDS]
+
+def _as_utc(value):
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _lock_for_user(user_id):
+    with _analysis_locks_guard:
+        return _analysis_locks.setdefault(user_id, threading.Lock())
+
+
+def _scan_pairs(settings):
+    pairs = settings.pairs_json or list(DEFAULT_PAIRS)
+    clean = []
+    for pair in pairs:
+        symbol = str(pair).strip().upper()
+        if symbol and symbol not in clean:
+            clean.append(symbol)
+    if not clean:
+        clean = list(DEFAULT_PAIRS)
+    # Igual à local: varredura limitada aos 6 primeiros pares.
+    return clean[:MAX_PAIRS_PER_SCAN]
+
+
+def _next_analysis_at(settings):
+    if not settings.analysis_enabled:
+        return None
+    interval = max(30, int(settings.update_seconds or DEFAULT_CONFIG["update_seconds"]))
+    candidates = []
+    last = _as_utc(settings.last_analysis_at)
+    if last:
+        candidates.append(last + timedelta(seconds=interval))
+    attempt = _last_attempt_at.get(settings.user_id)
+    if attempt:
+        candidates.append(attempt + timedelta(seconds=interval))
+    return max(candidates) if candidates else None
+
+
+def run_analysis_if_due(settings):
+    """Analisa só com o painel aberto (consulta ao /api/state).
+
+    Sem thread 24h: se ainda não passou update_seconds desde a última
+    análise/tentativa deste usuário, devolve o resultado guardado sem
+    chamar a Twelve Data (sem gastar créditos).
+    """
+    if not settings.analysis_enabled:
+        return "desligada"
+    now = datetime.now(timezone.utc)
+    next_at = _next_analysis_at(settings)
+    if next_at and now < next_at:
+        return "aguardando"
+    lock = _lock_for_user(settings.user_id)
+    if not lock.acquire(blocking=False):
+        return "coletando"
+    try:
+        # Reconfere dentro da trava (outra consulta pode ter acabado de rodar).
+        db.session.refresh(settings)
+        if not settings.analysis_enabled:
+            return "desligada"
+        now = datetime.now(timezone.utc)
+        next_at = _next_analysis_at(settings)
+        if next_at and now < next_at:
+            return "aguardando"
+        _last_attempt_at[settings.user_id] = now
+        keys = [k.strip() for k in get_user_api_keys(settings)
+                if isinstance(k, str) and k.strip() and k.strip() != "••••••••••••••••"]
+        if not keys:
+            settings.last_analysis_error = "Nenhuma chave de API válida configurada."
+            db.session.commit()
+            return "erro"
+        pairs = _scan_pairs(settings)
+        ds = TwelveDataSource(api_keys=keys)
+        data = ds.get_candles_batch(
+            symbols=pairs,
+            interval=settings.timeframe,
+            outputsize=int(settings.window_candles),
+        ) or {}
+        valid_pairs = {s: c for s, c in data.items() if c and len(c) >= 2}
+        if not valid_pairs:
+            settings.last_analysis_error = (
+                ds.last_error or "A Twelve Data não retornou dados suficientes."
+            )[:500]
+            db.session.commit()
+            return "erro"
+        result = analyze_market(
+            market_data=valid_pairs,
+            window=int(settings.window_candles),
+            leaders=int(settings.leaders),
+            followers_per_leader=int(settings.followers_per_leader),
+            min_similarity=float(settings.min_similarity),
+        )
+        settings.last_results_json = result
+        settings.last_analysis_at = datetime.now(timezone.utc)
+        settings.last_analysis_error = None
+        db.session.commit()
+        return "concluida"
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Erro na análise sob demanda do usuário %s.", settings.user_id)
+        try:
+            settings.last_analysis_error = "Erro ao coletar/analisar. Confira as chaves e tente novamente."
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+        return "erro"
+    finally:
+        lock.release()
+
 
 
 def admin_required(view):
@@ -281,17 +417,31 @@ def api_config():
         db.session.commit()
 
     if request.method == 'POST':
-        data = request.get_json() or {}
-        user_settings.timeframe = data.get('timeframe', user_settings.timeframe)
-        user_settings.window_candles = int(data.get('window_candles', user_settings.window_candles))
-        user_settings.leaders = int(data.get('leaders', user_settings.leaders))
-        user_settings.followers_per_leader = int(data.get('followers_per_leader', user_settings.followers_per_leader))
-        user_settings.min_similarity = float(data.get('min_similarity', user_settings.min_similarity))
-        user_settings.update_seconds = int(data.get('update_seconds', user_settings.update_seconds))
-        user_settings.closed_candles_only = bool(data.get('closed_candles_only', user_settings.closed_candles_only))
-        user_settings.automatic_pairs = bool(data.get('automatic_pairs', user_settings.automatic_pairs))
-
-        db.session.commit()
+        data = request.get_json(silent=True) or {}
+        try:
+            timeframe = str(data.get('timeframe', user_settings.timeframe))
+            if timeframe not in ALLOWED_TIMEFRAMES:
+                return api_error('Timeframe inválido.')
+            user_settings.timeframe = timeframe
+            user_settings.window_candles = max(2, min(500, int(data.get('window_candles', user_settings.window_candles))))
+            user_settings.leaders = max(1, min(20, int(data.get('leaders', user_settings.leaders))))
+            user_settings.followers_per_leader = max(1, min(20, int(data.get('followers_per_leader', user_settings.followers_per_leader))))
+            user_settings.min_similarity = max(0.0, min(100.0, float(data.get('min_similarity', user_settings.min_similarity))))
+            # Mínimo de 30s protege os créditos da chave gratuita.
+            user_settings.update_seconds = max(30, min(86400, int(data.get('update_seconds', user_settings.update_seconds))))
+            user_settings.closed_candles_only = bool(data.get('closed_candles_only', user_settings.closed_candles_only))
+            user_settings.automatic_pairs = bool(data.get('automatic_pairs', user_settings.automatic_pairs))
+            if isinstance(data.get('pairs'), list) and data['pairs']:
+                user_settings.pairs_json = [str(p).strip().upper() for p in data['pairs'] if str(p).strip()]
+        except (TypeError, ValueError):
+            db.session.rollback()
+            return api_error('Configuração inválida. Confira os números informados.')
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            app.logger.exception('Falha ao salvar configurações.')
+            return api_error('Não foi possível salvar as configurações.', 500)
         return jsonify({'success': True, 'message': 'Configurações salvas com sucesso!'})
 
     keys_count = sum([
@@ -309,12 +459,15 @@ def api_config():
             'update_seconds': user_settings.update_seconds,
             'closed_candles_only': user_settings.closed_candles_only,
             'automatic_pairs': user_settings.automatic_pairs,
+            'max_pairs_per_scan': MAX_PAIRS_PER_SCAN,
+            'pair_filter': PAIR_FILTER,
+            'pairs': user_settings.pairs_json or list(DEFAULT_PAIRS),
             'api_keys_count': keys_count,
             'api_keys': [
-                {'number': 1, 'configured': bool(user_settings.api_key_1)},
-                {'number': 2, 'configured': bool(user_settings.api_key_2)},
-                {'number': 3, 'configured': bool(user_settings.api_key_3)},
-                {'number': 4, 'configured': bool(user_settings.api_key_4)},
+                {'number': 1, 'configured': bool(user_settings.api_key_1), 'masked_key': mask_secret(get_user_api_keys(user_settings)[0])},
+                {'number': 2, 'configured': bool(user_settings.api_key_2), 'masked_key': mask_secret(get_user_api_keys(user_settings)[1])},
+                {'number': 3, 'configured': bool(user_settings.api_key_3), 'masked_key': mask_secret(get_user_api_keys(user_settings)[2])},
+                {'number': 4, 'configured': bool(user_settings.api_key_4), 'masked_key': mask_secret(get_user_api_keys(user_settings)[3])},
             ]
         }
     })
@@ -442,22 +595,50 @@ def api_toggle():
 @login_required
 def api_state():
     settings = get_settings()
+    # Análise sob demanda: só roda com o painel aberto consultando aqui,
+    # e só se o intervalo já passou. Consultas repetidas usam o cache.
+    run_status = run_analysis_if_due(settings)
+    db.session.refresh(settings)
     config = settings_to_dict(settings)
-    
-    # Conta rigorosamente as chaves salvas na base de dados
     keys_list = [settings.api_key_1, settings.api_key_2, settings.api_key_3, settings.api_key_4]
-    valid_keys_count = sum(1 for k in keys_list if k and k.strip() != "")
-    config["api_keys_count"] = valid_keys_count
-    
+    config["api_keys_count"] = sum(1 for k in keys_list if k and k.strip() != "")
+    config["api_keys"] = [
+        {"number": i + 1, "configured": bool(keys_list[i]),
+         "masked_key": mask_secret(get_user_api_keys(settings)[i])}
+        for i in range(4)
+    ]
+    results = settings.last_results_json or {}
+    leaders = results.get("leaders", []) if isinstance(results, dict) else results
+    next_at = _next_analysis_at(settings)
+    if not settings.analysis_enabled:
+        status_text = "Análise desligada."
+    elif settings.last_analysis_error:
+        status_text = "Erro na última coleta."
+    elif run_status == "coletando":
+        status_text = "Coletando dados do mercado..."
+    elif settings.last_analysis_at:
+        status_text = "Análise concluída."
+    else:
+        status_text = "Análise ativada. Aguardando coleta..."
     return jsonify({
         "success": True,
         "user": {"email": current_user.email, "is_admin": current_user.is_admin},
         "config": config,
         "analysis_enabled": settings.analysis_enabled,
-        "last_analysis_at": settings.last_analysis_at.isoformat() if settings.last_analysis_at else None,
+        "status": status_text,
+        "analysis_status": run_status,
+        "last_analysis_at": _as_utc(settings.last_analysis_at).isoformat() if settings.last_analysis_at else None,
+        "last_update": _as_utc(settings.last_analysis_at).isoformat() if settings.last_analysis_at else None,
+        "next_analysis_at": next_at.isoformat() if next_at else None,
+        "next_update": next_at.isoformat() if next_at else None,
         "last_analysis_error": settings.last_analysis_error,
-        "results": settings.last_results_json or {},
-        "last_results_json": settings.last_results_json or {},
+        "error": settings.last_analysis_error,
+        "current_batch": _scan_pairs(settings),
+        "available_pairs": results.get("available_pairs", _scan_pairs(settings)) if isinstance(results, dict) else _scan_pairs(settings),
+        "pairs_count": results.get("symbols_analyzed", 0) if isinstance(results, dict) else 0,
+        "leaders": leaders,
+        "results": results,
+        "last_results_json": results,
     })
 
 
@@ -507,55 +688,6 @@ def admin_user_delete(user_id):
         app.logger.exception("Falha ao excluir conta do usuário %s.", user_id)
         return api_error("Não foi possível excluir a conta.", 500)
     return jsonify({"success": True})
-
-
-def background_analyzer():
-    while True:
-        sleep_time = 30  # Valor padrão de segurança
-        try:
-            with app.app_context():
-                settings_list = UserSettings.query.filter_by(analysis_enabled=True).all()
-                for settings in settings_list:
-                    sleep_time = max(30, int(settings.update_seconds))
-
-                    keys = [decrypt_secret(getattr(settings, f)) for f in API_KEY_FIELDS]
-                    valid_keys = [k.strip() for k in keys if k and isinstance(k, str) and k.strip() != "••••••••••••••••"]
-
-                    if not valid_keys:
-                        settings.last_analysis_error = "Nenhuma chave de API válida configurada."
-                        db.session.commit()
-                        continue
-
-                    ds = TwelveDataSource(api_keys=valid_keys)
-                    pairs = settings.pairs_json or DEFAULT_PAIRS
-
-                    data = ds.get_candles_batch(pairs, interval=settings.timeframe, outputsize=settings.window_candles)
-
-                    if data and any(data.values()):
-                        res = analyze_market(
-                            market_data=data,
-                            window=settings.window_candles,
-                            leaders=settings.leaders,
-                            followers_per_leader=settings.followers_per_leader,
-                            min_similarity=settings.min_similarity
-                        )
-                        settings.last_results_json = res
-                        settings.last_analysis_at = datetime.now(timezone.utc)
-                        settings.last_analysis_error = None
-                        db.session.commit()
-                    else:
-                        settings.last_analysis_error = ds.last_error or "Limite de requisições da Twelve Data atingido."
-                        db.session.commit()
-        except Exception as e:
-            app.logger.exception('Erro na thread de análise: %s', e)
-            time.sleep(30)
-            continue
-
-        time.sleep(sleep_time)
-
-
-analyzer_thread = threading.Thread(target=background_analyzer, daemon=True)
-analyzer_thread.start()
 
 
 if __name__ == "__main__":

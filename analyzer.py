@@ -35,10 +35,10 @@ def safe_float(value, default=0.0):
     try:
         result = float(value)
 
-        if not isfinite(converted_value):
+        if not isfinite(result):
             return default
 
-        return converted_value
+        return result
 
     except (TypeError, ValueError):
         return default

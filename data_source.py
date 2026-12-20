@@ -1,401 +1,846 @@
 import os
+import time
 import logging
-from typing import Optional, List, Dict, Any
-
 import requests
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except Exception:
+    pass
 
 logger = logging.getLogger(__name__)
 
 
 class TwelveDataSource:
-    """
-    Fonte de dados Twelve Data para o NCT ANALYZER V2 ONLINE.
+    """Coleta Twelve Data igual à versão local, usando as chaves do usuário.
 
-    No modo online, passe as chaves do próprio usuário:
-        TwelveDataSource(api_keys=[chave1, chave2, chave3, chave4])
-
-    As chaves não são compartilhadas entre instâncias.
+    Na versão online as chaves vêm do cadastro de cada usuário (já
+    descriptografadas pelo app.py). Sem chaves informadas, mantém a
+    compatibilidade local lendo TWELVE_DATA_API_KEY_1..4 / TWELVE_DATA_API_KEY
+    do ambiente. Nenhuma chave é registrada em log.
     """
 
     BASE_URL = "https://api.twelvedata.com"
 
-    def __init__(
-        self,
-        api_keys: Optional[List[str]] = None,
-        timeout: int = 20
-    ):
-        # As chaves recebidas do usuário têm prioridade.
-        # A leitura do ambiente é mantida para compatibilidade local.
-        if api_keys is None:
-            api_keys = [
-                os.getenv(f"TWELVE_DATA_API_KEY_{i}", "").strip()
-                for i in range(1, 5)
-            ]
-
-            # Compatibilidade com a configuração local antiga.
-            if not any(api_keys):
-                old_key = os.getenv("TWELVE_DATA_API_KEY", "").strip()
-                if old_key:
-                    api_keys = [old_key]
-
-        # Remove espaços, entradas vazias e duplicatas.
-        self.api_keys = list(
-            dict.fromkeys(
-                key.strip()
-                for key in (api_keys or [])
-                if isinstance(key, str) and key.strip()
-            )
-        )
-
+    def __init__(self, api_keys=None, timeout=20):
         self.timeout = timeout
+        if api_keys is None:
+            api_keys = self._load_api_keys()
+        self.api_keys = list(dict.fromkeys(
+            key.strip() for key in (api_keys or [])
+            if isinstance(key, str) and key.strip()
+        ))
+        self.current_key_index = 0
         self.session = requests.Session()
         self.last_error = None
         self.last_status = None
 
-    def set_api_keys(self, api_keys: List[str]) -> None:
-        """Atualiza as chaves desta instância."""
-        self.api_keys = list(
-            dict.fromkeys(
-                key.strip()
-                for key in (api_keys or [])
-                if isinstance(key, str) and key.strip()
-            )
-        )
+    def set_api_keys(self, api_keys):
+        self.api_keys = list(dict.fromkeys(
+            key.strip() for key in (api_keys or [])
+            if isinstance(key, str) and key.strip()
+        ))
+        self.current_key_index = 0
         self.last_error = None
         self.last_status = None
 
     @staticmethod
-    def mask_key(key: str) -> str:
-        """Retorna uma versão mascarada da chave."""
+    def mask_key(key):
         if not key:
             return ""
         if len(key) <= 8:
             return "*" * len(key)
-        return key[:4] + ("*" * (len(key) - 8)) + key[-4:]
+        return key[:4] + "*" * (len(key) - 8) + key[-4:]
 
-    def _extract_error(self, payload: Any) -> str:
-        """Extrai uma mensagem de erro sem expor a chave."""
-        if isinstance(payload, dict):
-            message = payload.get("message") or payload.get("code")
-            if message:
-                return str(message)
-        return "A API não retornou dados válidos."
+    # ============================================================
+    # CARREGA ATÉ 4 CHAVES
+    # ============================================================
 
-    @staticmethod
-    def _is_key_or_limit_error(status_code: int, message: str) -> bool:
-        """Identifica erros nos quais faz sentido tentar outra chave."""
-        text = (message or "").lower()
+    def _load_api_keys(self):
 
-        if status_code in (401, 403, 429):
-            return True
+        keys = []
 
-        indicators = (
-            "invalid api key",
-            "api key is invalid",
-            "unauthorized",
-            "rate limit",
-            "quota",
-            "credits",
-            "api credits",
-            "too many requests",
-            "limit exceeded",
+        # --------------------------------------------------------
+        # NOVO PADRÃO
+        # TWELVE_DATA_API_KEY_1
+        # TWELVE_DATA_API_KEY_2
+        # TWELVE_DATA_API_KEY_3
+        # TWELVE_DATA_API_KEY_4
+        # --------------------------------------------------------
+
+        for number in range(1, 5):
+
+            key = os.getenv(
+                f"TWELVE_DATA_API_KEY_{number}",
+                ""
+            ).strip()
+
+            if key and key not in keys:
+
+                keys.append(key)
+
+        # --------------------------------------------------------
+        # COMPATIBILIDADE COM A CHAVE ANTIGA
+        #
+        # TWELVE_DATA_API_KEY=...
+        #
+        # Se ela existir e ainda não estiver na lista,
+        # também será utilizada.
+        # --------------------------------------------------------
+
+        old_key = os.getenv(
+            "TWELVE_DATA_API_KEY",
+            ""
+        ).strip()
+
+        if old_key and old_key not in keys:
+
+            keys.append(old_key)
+
+        return keys
+
+    # ============================================================
+    # MÁSCARA DA CHAVE
+    # ============================================================
+
+    def _masked_key(self, key):
+
+        if not key:
+            return "—"
+
+        if len(key) <= 8:
+
+            return "********"
+
+        return (
+            key[:4]
+            + "..."
+            + key[-4:]
         )
 
-        return any(term in text for term in indicators)
+    # ============================================================
+    # CHAVE ATUAL
+    # ============================================================
+
+    def _current_key(self):
+
+        return self.api_keys[
+            self.current_key_index
+        ]
+
+    # ============================================================
+    # TROCA PARA A PRÓXIMA CHAVE
+    # ============================================================
+
+    def _switch_key(self):
+
+        if len(self.api_keys) <= 1:
+
+            return False
+
+        old_index = self.current_key_index
+
+        self.current_key_index = (
+            self.current_key_index + 1
+        ) % len(self.api_keys)
+
+
+
+
+        return True
+
+    # ============================================================
+    # VERIFICA SE O ERRO PERMITE FAILOVER
+    # ============================================================
+
+    def _should_failover(
+        self,
+        response=None,
+        error_data=None,
+        exception=None
+    ):
+
+        # --------------------------------------------------------
+        # ERROS HTTP
+        # --------------------------------------------------------
+
+        if response is not None:
+
+            status = response.status_code
+
+            if status in [
+                401,  # Unauthorized
+                403,  # Forbidden
+                429   # Too Many Requests
+            ]:
+
+                return True
+
+        # --------------------------------------------------------
+        # ERROS RETORNADOS NO JSON
+        # --------------------------------------------------------
+
+        if isinstance(error_data, dict):
+
+            status = str(
+                error_data.get(
+                    "status",
+                    ""
+                )
+            ).lower()
+
+            message = str(
+                error_data.get(
+                    "message",
+                    ""
+                )
+            ).lower()
+
+            code = str(
+                error_data.get(
+                    "code",
+                    ""
+                )
+            ).lower()
+
+            text = (
+                status
+                + " "
+                + message
+                + " "
+                + code
+            )
+
+            failover_words = [
+
+                "limit",
+
+                "quota",
+
+                "rate",
+
+                "too many",
+
+                "credits",
+
+                "api key",
+
+                "apikey",
+
+                "invalid api",
+
+                "unauthorized",
+
+                "forbidden",
+
+                "permission"
+
+            ]
+
+            for word in failover_words:
+
+                if word in text:
+
+                    return True
+
+        # --------------------------------------------------------
+        # ERROS DE CONEXÃO
+        #
+        # Um erro de rede não significa necessariamente que a
+        # chave acabou. Mesmo assim, podemos tentar outra chave
+        # caso existam várias.
+        # --------------------------------------------------------
+
+        if exception is not None:
+
+            if isinstance(
+                exception,
+                (
+                    requests.Timeout,
+                    requests.ConnectionError
+                )
+            ):
+
+                return True
+
+        return False
+
+    # ============================================================
+    # REQUISIÇÃO PRINCIPAL
+    # ============================================================
 
     def _request(
         self,
-        endpoint: str,
-        params: Optional[Dict[str, Any]] = None,
-        api_keys: Optional[List[str]] = None,
-    ) -> Optional[Dict[str, Any]]:
-        keys = api_keys if api_keys is not None else self.api_keys
-        keys = [key.strip() for key in keys if key and key.strip()]
+        endpoint,
+        params=None,
+        max_attempts=None
+    ):
 
-        if not keys:
+        if params is None:
+
+            params = {}
+
+        total_keys = len(
+            self.api_keys
+        )
+
+        if total_keys == 0:
             self.last_error = "Nenhuma chave da Twelve Data foi configurada."
             self.last_status = None
-            return None
+            raise RuntimeError(self.last_error)
 
-        request_params = dict(params or {})
-        url = f"{self.BASE_URL}/{endpoint.lstrip('/')}"
+        if max_attempts is None:
 
-        last_error = None
-        last_status = None
+            max_attempts = total_keys
 
-        # Rotação inteligente por chave disponível
-        for index, key in enumerate(keys):
-            current_params = dict(request_params)
-            current_params["apikey"] = key
+        max_attempts = max(
+            1,
+            min(
+                int(max_attempts),
+                total_keys
+            )
+        )
 
-            try:
-                response = self.session.get(
-                    url,
-                    params=current_params,
-                    timeout=self.timeout,
+        last_exception = None
+
+        attempted_indexes = set()
+
+        for attempt in range(
+            max_attempts
+        ):
+
+            key_index = (
+                self.current_key_index
+            )
+
+            # ----------------------------------------------------
+            # Evita repetir a mesma chave dentro da mesma tentativa
+            # ----------------------------------------------------
+
+            if key_index in attempted_indexes:
+
+                switched = self._switch_key()
+
+                if not switched:
+
+                    break
+
+                key_index = (
+                    self.current_key_index
                 )
 
-                last_status = response.status_code
+            attempted_indexes.add(
+                key_index
+            )
+
+            key = self.api_keys[
+                key_index
+            ]
+
+            request_params = dict(
+                params
+            )
+
+            request_params["apikey"] = key
+
+            url = (
+                self.BASE_URL
+                + "/"
+                + endpoint.lstrip("/")
+            )
+
+
+
+            try:
+
+                response = self.session.get(
+                    url,
+                    params=request_params,
+                    timeout=self.timeout
+                )
+                self.last_status = response.status_code
+
+                # ------------------------------------------------
+                # Tenta interpretar JSON
+                # ------------------------------------------------
 
                 try:
-                    payload = response.json()
+
+                    data = response.json()
+
                 except ValueError:
-                    payload = {}
 
-                if response.ok and isinstance(payload, dict):
-                    if payload.get("status") == "error" or payload.get("code"):
-                        message = self._extract_error(payload)
-                        last_error = message
+                    data = {}
 
-                        # Se estourou o limite desta chave, tenta imediatamente a próxima chave do usuário
-                        if index < len(keys) - 1 and self._is_key_or_limit_error(response.status_code, message):
-                            continue
-                        break
+                # ------------------------------------------------
+                # HTTP OK
+                # ------------------------------------------------
+
+                if response.ok:
+
+                    # --------------------------------------------
+                    # Twelve Data pode devolver HTTP 200 contendo
+                    # status/error dentro do JSON.
+                    # --------------------------------------------
+
+                    if isinstance(
+                        data,
+                        dict
+                    ):
+
+                        status = str(
+                            data.get(
+                                "status",
+                                ""
+                            )
+                        ).lower()
+
+                        if status == "error":
+
+                            self.last_error = (
+                                data.get(
+                                    "message"
+                                )
+                                or
+                                data.get(
+                                    "code"
+                                )
+                                or
+                                "Erro retornado pela Twelve Data."
+                            )
+
+
+                            if (
+                                self._should_failover(
+                                    response=response,
+                                    error_data=data
+                                )
+                                and attempt + 1 < max_attempts
+                            ):
+
+                                self._switch_key()
+
+                                continue
+
+                            raise RuntimeError(
+                                self.last_error
+                            )
+
+                    # --------------------------------------------
+                    # SUCESSO
+                    # --------------------------------------------
 
                     self.last_error = None
-                    self.last_status = response.status_code
-                    return payload
 
-                message = self._extract_error(payload)
-                last_error = message
+                    return data
 
-                if index < len(keys) - 1 and self._is_key_or_limit_error(response.status_code, message):
+                # ------------------------------------------------
+                # ERRO HTTP
+                # ------------------------------------------------
+
+                self.last_error = (
+                    data.get(
+                        "message"
+                    )
+                    if isinstance(
+                        data,
+                        dict
+                    )
+                    else None
+                )
+
+                if not self.last_error:
+
+                    self.last_error = (
+                        f"HTTP {response.status_code}"
+                    )
+
+
+                # ------------------------------------------------
+                # FAILOVER
+                # ------------------------------------------------
+
+                if (
+                    self._should_failover(
+                        response=response,
+                        error_data=data
+                    )
+                    and attempt + 1 < max_attempts
+                ):
+
+                    self._switch_key()
+
                     continue
-                break
 
-            except requests.Timeout:
-                last_error = "Tempo limite excedido ao consultar a Twelve Data."
-                last_status = None
-                if index < len(keys) - 1:
+                raise RuntimeError(
+                    self.last_error
+                )
+
+            except (
+                requests.Timeout,
+                requests.ConnectionError
+            ) as error:
+
+                last_exception = error
+
+                self.last_error = str(
+                    error
+                )
+
+
+                if (
+                    self._should_failover(
+                        exception=error
+                    )
+                    and attempt + 1 < max_attempts
+                ):
+
+                    self._switch_key()
+
+                    time.sleep(0.5)
+
                     continue
-                break
 
-            except requests.RequestException:
-                last_error = "Falha de conexão com a Twelve Data."
-                last_status = None
-                if index < len(keys) - 1:
-                    continue
-                break
+                raise RuntimeError(
+                    "Falha de conexão com a Twelve Data: "
+                    + str(error)
+                )
 
-        self.last_error = last_error or "Não foi possível consultar a API."
-        self.last_status = last_status
+        # ========================================================
+        # SE CHEGOU AQUI, TODAS AS TENTATIVAS FALHARAM
+        # ========================================================
 
-        # Não registrar a URL ou os parâmetros: podem conter a chave.
-        logger.warning(
-            "Consulta Twelve Data falhou. endpoint=%s status=%s",
-            endpoint,
-            last_status,
+        if last_exception is not None:
+
+            raise RuntimeError(
+                "Todas as chaves disponíveis falharam. "
+                + str(last_exception)
+            )
+
+        raise RuntimeError(
+            self.last_error
+            or
+            "Todas as chaves disponíveis falharam."
         )
 
-        return None
+    # ============================================================
+    # CONVERSÃO DOS VALORES
+    # ============================================================
 
-    def get_candles(
+    def _parse_values(
         self,
-        symbol: str,
-        interval: str = "5min",
-        outputsize: int = 12,
-    ) -> List[Dict[str, Any]]:
-        """Obtém candles em ordem cronológica, do mais antigo ao recente."""
-        symbol = (symbol or "").strip().upper()
-
-        if not symbol:
-            self.last_error = "Símbolo não informado."
-            return []
-
-        allowed_intervals = {
-            "1min", "5min", "15min", "30min",
-            "45min", "1h", "2h", "4h", "1day",
-            "1week", "1month",
-        }
-
-        if interval not in allowed_intervals:
-            self.last_error = "Intervalo de candles inválido."
-            return []
-
-        outputsize = max(1, min(int(outputsize), 5000))
-
-        payload = self._request(
-            "time_series",
-            {
-                "symbol": symbol,
-                "interval": interval,
-                "outputsize": outputsize,
-                "format": "JSON",
-            },
-        )
-
-        if not payload:
-            return []
-
-        values = payload.get("values", [])
-
-        if not isinstance(values, list):
-            self.last_error = "Formato de candles inesperado."
-            return []
+        values
+    ):
 
         candles = []
 
+        if not values:
+
+            return candles
+
         for item in values:
-            if not isinstance(item, dict):
-                continue
 
             try:
-                candle = {
-                    "datetime": item.get("datetime"),
-                    "open": float(item["open"]),
-                    "high": float(item["high"]),
-                    "low": float(item["low"]),
-                    "close": float(item["close"]),
-                }
 
-                if item.get("volume") not in (None, ""):
-                    candle["volume"] = float(item["volume"])
+                timestamp = (
+                    item.get("datetime")
+                    or item.get("timestamp")
+                    or item.get("date")
+                )
 
-                candles.append(candle)
+                open_price = float(
+                    item["open"]
+                )
 
-            except (KeyError, TypeError, ValueError):
+                high_price = float(
+                    item["high"]
+                )
+
+                low_price = float(
+                    item["low"]
+                )
+
+                close_price = float(
+                    item["close"]
+                )
+
+                volume = item.get(
+                    "volume",
+                    0
+                )
+
+                try:
+
+                    volume = float(
+                        volume
+                    )
+
+                except Exception:
+
+                    volume = 0.0
+
+                candles.append({
+
+                    "datetime":
+                        timestamp,
+
+                    "open":
+                        open_price,
+
+                    "high":
+                        high_price,
+
+                    "low":
+                        low_price,
+
+                    "close":
+                        close_price,
+
+                    "volume":
+                        volume
+
+                })
+
+            except (
+                KeyError,
+                TypeError,
+                ValueError
+            ) as error:
+
+
                 continue
 
-        # A API normalmente entrega os candles do mais recente
-        # para o mais antigo; o analisador precisa da ordem cronológica.
+        # --------------------------------------------------------
+        # Twelve Data normalmente entrega do mais recente para o
+        # mais antigo. O Analyzer trabalha melhor cronologicamente.
+        # --------------------------------------------------------
+
         candles.reverse()
+
         return candles
+
+    # ============================================================
+    # CANDLES DE UM ATIVO
+    # ============================================================
+
+    def get_candles(
+        self,
+        symbol,
+        interval="5min",
+        outputsize=12
+    ):
+
+        params = {
+
+            "symbol":
+                symbol,
+
+            "interval":
+                interval,
+
+            "outputsize":
+                int(outputsize),
+
+            "format":
+                "JSON"
+
+        }
+
+        data = self._request(
+            "time_series",
+            params=params
+        )
+
+        if not isinstance(
+            data,
+            dict
+        ):
+
+            return []
+
+        values = data.get(
+            "values",
+            []
+        )
+
+        return self._parse_values(
+            values
+        )
+
+    # ============================================================
+    # CANDLES EM LOTE
+    #
+    # Mantém a interface utilizada pelo app.py atual:
+    #
+    # get_candles_batch(
+    #     symbols=pairs,
+    #     interval=timeframe,
+    #     outputsize=window
+    # )
+    # ============================================================
 
     def get_candles_batch(
         self,
-        symbols: List[str],
-        interval: str = "5min",
-        outputsize: int = 12,
-    ) -> Dict[str, List[Dict[str, Any]]]:
-        """Consulta símbolos distribuindo pelas chaves com espaçamento seguro."""
-        import time
-        results = {}
-        keys = [k for k in self.api_keys if k and k.strip()]
-        
-        if not keys:
-            return results
+        symbols,
+        interval="5min",
+        outputsize=12
+    ):
 
-        for i, symbol in enumerate(symbols):
-            normalized_symbol = (symbol or "").strip().upper()
-            if not normalized_symbol:
+        result = {}
+
+        if not symbols:
+
+            return result
+
+
+
+
+
+        # --------------------------------------------------------
+        # Cada ativo é consultado separadamente.
+        #
+        # Se uma chave atingir limite durante a coleta, _request()
+        # troca automaticamente para a próxima.
+        # --------------------------------------------------------
+
+        for symbol in symbols:
+
+            try:
+
+                candles = self.get_candles(
+                    symbol=symbol,
+                    interval=interval,
+                    outputsize=outputsize
+                )
+
+                if candles:
+
+                    result[symbol] = candles
+
+
+                else:
+                    logger.warning("Sem dados para %s", symbol)
+
+            except Exception as error:
+
+
+
+                # ------------------------------------------------
+                # Continua para o próximo ativo.
+                # Não derruba toda a análise porque um único par
+                # falhou.
+                # ------------------------------------------------
+
                 continue
 
-            current_key = keys[i % len(keys)]
-            
-            payload = self._request(
-                "time_series",
-                {
-                    "symbol": normalized_symbol,
-                    "interval": interval,
-                    "outputsize": outputsize,
-                    "format": "JSON",
-                },
-                api_keys=[current_key]
+
+        return result
+
+    # ============================================================
+    # LISTA DE PARES FOREX
+    # ============================================================
+
+    def get_forex_pairs(self):
+
+        try:
+
+            data = self._request(
+                "forex_pairs"
             )
 
-            if not payload:
-                results[normalized_symbol] = []
-                continue
+            if not isinstance(
+                data,
+                dict
+            ):
 
-            values = payload.get("values", [])
-            if not isinstance(values, list):
-                results[normalized_symbol] = []
-                continue
+                return []
 
-            candles = []
-            for item in values:
-                if not isinstance(item, dict):
-                    continue
-                try:
-                    candle = {
-                        "datetime": item.get("datetime"),
-                        "open": float(item["open"]),
-                        "high": float(item["high"]),
-                        "low": float(item["low"]),
-                        "close": float(item["close"]),
-                    }
-                    if item.get("volume") not in (None, ""):
-                        candle["volume"] = float(item["volume"])
-                    candles.append(candle)
-                except (KeyError, TypeError, ValueError):
-                    continue
+            pairs = data.get(
+                "data",
+                []
+            )
 
-            candles.reverse()
-            results[normalized_symbol] = candles
-            
-            # Pequena pausa de 1 segundo entre pares para respeitar rigorosamente o limite da API gratuita
-            time.sleep(1)
+            result = []
 
-        return results
+            for item in pairs:
 
-    def get_forex_pairs(self) -> List[str]:
-        """Retorna os pares forex disponíveis na API."""
-        payload = self._request("forex_pairs")
+                if isinstance(
+                    item,
+                    dict
+                ):
 
-        if not payload:
+                    symbol = (
+                        item.get("symbol")
+                        or item.get("name")
+                    )
+
+                else:
+
+                    symbol = str(
+                        item
+                    )
+
+                if symbol:
+
+                    result.append(
+                        symbol
+                    )
+
+            return result
+
+        except Exception as error:
+
+
+
             return []
 
-        items = payload.get("data", [])
-        pairs = []
+    # ============================================================
+    # TESTE DA CONEXÃO
+    # ============================================================
 
-        if isinstance(items, list):
-            for item in items:
-                if isinstance(item, dict):
-                    symbol = item.get("symbol")
-                    if symbol:
-                        pairs.append(str(symbol).strip().upper())
-
-        return sorted(set(pairs))
-
-    def test_connection(
-        self,
-        api_key: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Testa uma chave específica ou a configuração desta instância."""
-        keys = [api_key.strip()] if isinstance(api_key, str) and api_key.strip() else self.api_keys
-
+    def test_connection(self, api_key=None):
+        """Testa uma chave (ou as chaves da instância) sem expor a chave."""
+        keys = [api_key.strip()] if isinstance(api_key, str) and api_key.strip() else list(self.api_keys)
         if not keys:
-            return {
-                "success": False,
-                "message": "Informe uma chave da Twelve Data.",
-            }
+            return {"success": False, "message": "Informe uma chave da Twelve Data."}
+        original_keys = self.api_keys
+        original_index = self.current_key_index
+        try:
+            self.api_keys = keys
+            self.current_key_index = 0
+            data = self._request(
+                "time_series",
+                params={
+                    "symbol": "EUR/USD",
+                    "interval": "5min",
+                    "outputsize": 2,
+                    "format": "JSON",
+                },
+            )
+            if isinstance(data, dict) and data.get("values"):
+                return {"success": True, "message": "Conexão com a Twelve Data confirmada."}
+            return {"success": False, "message": self.last_error or "Não foi possível validar a chave."}
+        except Exception as error:
+            return {"success": False, "message": str(error) or "Falha no teste de conexão."}
+        finally:
+            self.api_keys = original_keys
+            self.current_key_index = original_index if original_keys else 0
 
-        # Usa uma consulta pequena para verificar autenticação e acesso.
-        payload = self._request(
-            "time_series",
-            {
-                "symbol": "EUR/USD",
-                "interval": "1min",
-                "outputsize": 1,
-                "format": "JSON",
-            },
-            api_keys=keys,
-        )
-
-        if payload and isinstance(payload.get("values"), list):
-            return {
-                "success": True,
-                "message": "Conexão com a Twelve Data confirmada.",
-            }
-
-        return {
-            "success": False,
-            "message": self.last_error or "Não foi possível validar a chave.",
-        }
-
-    def test_all_keys(self) -> List[Dict[str, Any]]:
-        """Testa cada chave individualmente, sem misturar os resultados."""
+    def test_all_keys(self):
         results = []
-
-        for index, key in enumerate(self.api_keys, start=1):
+        for index, key in enumerate(list(self.api_keys), start=1):
             result = self.test_connection(api_key=key)
-
             results.append({
                 "key_number": index,
                 "masked_key": self.mask_key(key),
-                "success": result["success"],
-                "message": result["message"],
+                "success": bool(result.get("success")),
+                "message": result.get("message", ""),
             })
-
         return results
+
+
+if __name__ == "__main__":
+    source = TwelveDataSource()
+    print("Quantidade de chaves:", len(source.api_keys))
+    print(source.test_connection()["message"])

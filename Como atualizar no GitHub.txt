@@ -8,7 +8,7 @@ i_SWqEQHCXh0VzgL5oudafbod10IBlQLwLgune2fEStrhpVSdnCAxNUETdSNUAtv
 salvamento 
 
 git add .
-git commit -m "Descrição da alteração que fez"
+git commit -m "adçao dos links no daasboard.html"
 git push origin main
 
 

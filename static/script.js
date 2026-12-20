@@ -233,14 +233,14 @@ document.addEventListener("DOMContentLoaded", () => {
         return {
             timeframe: $("timeframe")?.value || "5min",
             window_candles: Number(
-                $("window_candles")?.value || 12
+                $("window_candles")?.value || 24
             ),
-            leaders: Number($("leaders")?.value || 2),
+            leaders: Number($("leaders")?.value || 4),
             followers_per_leader: Number(
-                $("followers_per_leader")?.value || 3
+                $("followers_per_leader")?.value || 6
             ),
             min_similarity: Number(
-                $("min_similarity")?.value || 50
+                $("min_similarity")?.value || 70
             ),
             update_seconds: Number(
                 $("update_seconds")?.value || 240
@@ -255,10 +255,10 @@ document.addEventListener("DOMContentLoaded", () => {
     function fillConfigForm(config = {}) {
         const fields = {
             timeframe: config.timeframe ?? "5min",
-            window_candles: config.window_candles ?? 12,
-            leaders: config.leaders ?? 2,
-            followers_per_leader: config.followers_per_leader ?? 3,
-            min_similarity: config.min_similarity ?? 50,
+            window_candles: config.window_candles ?? 24,
+            leaders: config.leaders ?? 4,
+            followers_per_leader: config.followers_per_leader ?? 6,
+            min_similarity: config.min_similarity ?? 70,
             update_seconds: config.update_seconds ?? 240
         };
 
@@ -977,6 +977,15 @@ document.addEventListener("DOMContentLoaded", () => {
                 null;
 
             setText("lastUpdate", formatDate(lastAnalysis));
+            setText(
+                "nextUpdate",
+                state.analysis_enabled
+                    ? formatDate(state.next_analysis_at || state.next_update)
+                    : "—"
+            );
+            if (state.status) {
+                setText("system-analysis-status", state.status);
+            }
 
             const error =
                 state.last_analysis_error ||
