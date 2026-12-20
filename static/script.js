@@ -636,16 +636,51 @@ document.addEventListener("DOMContentLoaded", () => {
         const startButton = $("start-analysis");
         const stopButton = $("stop-analysis");
 
+        // Cor reflete o estado atual: ligada = INICIAR verde
+        // destacado; desligada = PARAR vermelho destacado.
+        // O outro botão fica apagado/neutro (e clicável).
+        const stateClasses = [
+            "bg-sky-600", "hover:bg-sky-500",
+            "bg-emerald-600", "hover:bg-emerald-500",
+            "bg-rose-600", "hover:bg-rose-500", "bg-rose-600/30",
+            "bg-slate-700/60", "hover:bg-slate-600",
+            "text-white", "text-slate-300", "text-slate-400",
+            "shadow-lg", "shadow-emerald-600/30", "shadow-rose-600/30",
+            "ring-1", "ring-emerald-400/60", "ring-rose-400/60",
+            "opacity-50", "cursor-not-allowed", "cursor-pointer"
+        ];
+
+        const neutralClasses = [
+            "bg-slate-700/60", "hover:bg-slate-600",
+            "text-slate-300", "cursor-pointer"
+        ];
+
+        function applyButtonState(button, highlighted, activeClasses) {
+            if (!button) return;
+
+            button.classList.remove(...stateClasses);
+            button.classList.add(
+                ...(highlighted ? activeClasses : neutralClasses)
+            );
+            button.setAttribute("aria-pressed", String(highlighted));
+        }
+
         if (startButton) {
             startButton.disabled = analysisEnabled;
-            startButton.classList.toggle("opacity-50", analysisEnabled);
-            startButton.classList.toggle("cursor-not-allowed", analysisEnabled);
+            applyButtonState(startButton, analysisEnabled, [
+                "bg-emerald-600", "hover:bg-emerald-500",
+                "text-white", "shadow-lg", "shadow-emerald-600/30",
+                "ring-1", "ring-emerald-400/60", "cursor-not-allowed"
+            ]);
         }
 
         if (stopButton) {
             stopButton.disabled = !analysisEnabled;
-            stopButton.classList.toggle("opacity-50", !analysisEnabled);
-            stopButton.classList.toggle("cursor-not-allowed", !analysisEnabled);
+            applyButtonState(stopButton, !analysisEnabled, [
+                "bg-rose-600", "hover:bg-rose-500",
+                "text-white", "shadow-lg", "shadow-rose-600/30",
+                "ring-1", "ring-rose-400/60", "cursor-not-allowed"
+            ]);
         }
     }
 
@@ -666,6 +701,10 @@ document.addEventListener("DOMContentLoaded", () => {
         const button = desiredEnabled
             ? $("start-analysis")
             : $("stop-analysis");
+
+        // Reflete o novo estado na hora; se a chamada falhar,
+        // o refreshState do finally restaura o estado real.
+        setAnalysisStatus(desiredEnabled);
 
         setLoading(
             button,
@@ -1002,18 +1041,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
                     const right = createElement(
                         "span",
-                        "flex items-center gap-2"
+                        "flex items-start gap-3"
                     );
-                    right.appendChild(createElement(
-                        "span",
-                        followerReturnClass,
-                        formatSignedPercent(item.return_pct)
+                    right.appendChild(metricBlock(
+                        "MOVIMENTO",
+                        formatSignedPercent(item.return_pct),
+                        followerReturnClass
                     ));
                     if (item.similarity !== undefined && item.similarity !== null) {
-                        right.appendChild(createElement(
-                            "span",
-                            "text-slate-400",
-                            `${formatNumber(item.similarity, 1)}%`
+                        right.appendChild(metricBlock(
+                            "SIMILARIDADE",
+                            `${formatNumber(item.similarity, 1)}%`,
+                            "text-slate-400"
                         ));
                     }
                     row.appendChild(right);
