@@ -6,7 +6,6 @@ document.addEventListener("DOMContentLoaded", () => {
     let requestInProgress = false;
     let refreshTimer = null;
     let analysisEnabled = false;
-    let marketChart = null;
 
     // =====================================================
     // UTILITÁRIOS
@@ -252,26 +251,44 @@ document.addEventListener("DOMContentLoaded", () => {
         };
     }
 
+    const CONFIG_DEFAULTS = {
+        timeframe: "5min",
+        window_candles: 24,
+        leaders: 4,
+        followers_per_leader: 6,
+        min_similarity: 70,
+        update_seconds: 240
+    };
+
+    function configValueOrDefault(value, fallback) {
+        if (value === null || value === undefined) return fallback;
+        if (typeof value === "string" && value.trim() === "") return fallback;
+        if (typeof fallback === "number" && !Number.isFinite(Number(value))) {
+            return fallback;
+        }
+        return value;
+    }
+
     function fillConfigForm(config = {}) {
-        const fields = {
-            timeframe: config.timeframe ?? "5min",
-            window_candles: config.window_candles ?? 24,
-            leaders: config.leaders ?? 4,
-            followers_per_leader: config.followers_per_leader ?? 6,
-            min_similarity: config.min_similarity ?? 70,
-            update_seconds: config.update_seconds ?? 240
-        };
+        config = config || {};
+        const fields = {};
+
+        for (const [id, fallback] of Object.entries(CONFIG_DEFAULTS)) {
+            fields[id] = configValueOrDefault(config[id], fallback);
+        }
 
         for (const [id, value] of Object.entries(fields)) {
-            if ($(id))$(id).value = value;
+            if ($(id)) $(id).value = value;
         }
 
         if ($("closed_candles_only")) {
-            $("closed_candles_only").checked = config.closed_candles_only ?? true;
+            $("closed_candles_only").checked =
+                config.closed_candles_only ?? true;
         }
 
         if ($("automatic_pairs")) {
-            $("automatic_pairs").checked = config.automatic_pairs ?? true;
+            $("automatic_pairs").checked =
+                config.automatic_pairs ?? true;
         }
     }
 
@@ -400,44 +417,25 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function updateKeysCard(count) {
-        const cards = document.querySelectorAll("main > div > div");
-
-        for (const card of cards) {
-            const heading = card.querySelector("span");
-
-            if (
-                heading &&
-                heading.textContent.trim() === "Chaves Ativas"
-            ) {
-                const value = card.querySelector("p.text-sm");
-
-                if (value) {
-                    value.textContent = `${count} / 4`;
-                }
-
-                break;
-            }
-        }
+        const safeCount = Math.max(0, Math.min(4, Number(count) || 0));
+        setText("metric-keys", `${safeCount} / 4`);
     }
 
     function updateMetrics(config = {}, state = {}) {
-        setText("metric-leaders", config.leaders ?? "—");
+        setText("metric-leaders", configValueOrDefault(config.leaders, 4));
 
         setText(
             "metric-followers",
-            config.followers_per_leader ?? "—"
+            configValueOrDefault(config.followers_per_leader, 6)
         );
 
         setText(
             "metric-similarity",
-            config.min_similarity !== undefined
-                ? `${config.min_similarity}%`
-                : "—"
+`${configValueOrDefault(config.min_similarity, 70)}%`
         );
 
         const count = getConfiguredKeysCount(config, state);
 
-        setText("metric-keys", `${count}/4`);
         updateKeysCard(count);
     }
 
@@ -760,6 +758,89 @@ document.addEventListener("DOMContentLoaded", () => {
         return element;
     }
 
+    function formatSignedPercent(value) {
+        const number = Number(value);
+        if (!Number.isFinite(number)) return "—";
+        return `${number >= 0 ? "+" : ""}${number.toFixed(2)}%`;
+    }
+
+    function directionInfo(item) {
+        const code = String(item?.direction_code || "").toUpperCase();
+        const direction = String(item?.direction || "").toUpperCase();
+        const icon = String(item?.direction_icon || "");
+        const ret = Number(item?.return_pct);
+
+        if (
+            code === "UP" || code === "BUY" || code === "ALTA" ||
+            direction.includes("ALTA") || direction.includes("BUY") ||
+            icon.includes("▲") || icon.includes("⬆")
+        ) {
+            return { arrow: "▲", className: "text-emerald-400" };
+        }
+
+        if (
+            code === "DOWN" || code === "SELL" || code === "BAIXA" ||
+            direction.includes("BAIXA") || direction.includes("SELL") ||
+            icon.includes("▼") || icon.includes("⬇")
+        ) {
+            return { arrow: "▼", className: "text-rose-400" };
+        }
+
+        if (Number.isFinite(ret) && ret > 0) {
+            return { arrow: "▲", className: "text-emerald-400" };
+        }
+
+        if (Number.isFinite(ret) && ret < 0) {
+            return { arrow: "▼", className: "text-rose-400" };
+        }
+
+        return { arrow: "▲", className: "text-emerald-400" };
+    }
+
+    function metricBlock(label, value, valueClass = "text-slate-100") {
+        const block = createElement("div", "");
+        block.appendChild(createElement(
+            "div",
+            "text-[9px] uppercase tracking-wider text-slate-500",
+            label
+        ));
+        block.appendChild(createElement(
+            "div",
+            `text-xs font-semibold ${valueClass}`,
+            value
+        ));
+        return block;
+    }
+
+    function updateSystemInfo(state, config, results) {
+        const pairsAnalyzed =
+            state.pairs_count ??
+            results?.symbols_analyzed ??
+            (Array.isArray(state.current_batch)
+                ? state.current_batch.length
+                : null);
+
+        setText("sys-status", state.status || "—");
+        setText(
+            "sys-pairs",
+            pairsAnalyzed === null || pairsAnalyzed === undefined
+                ? "—"
+                : pairsAnalyzed
+        );
+        setText(
+            "sys-timeframe",
+            configValueOrDefault(config?.timeframe, "5min")
+        );
+        setText(
+            "sys-window",
+            configValueOrDefault(config?.window_candles, 24)
+        );
+        setText(
+            "sys-similarity",
+            `${configValueOrDefault(config?.min_similarity, 70)}%`
+        );
+    }
+
     function renderResults(state) {
         const container = $("results-area");
         if (!container) return;
@@ -772,6 +853,9 @@ document.addEventListener("DOMContentLoaded", () => {
         );
 
         const leaders = getLeaders(results);
+        const config = state.config || state.settings || {};
+
+        updateSystemInfo(state, config, results);
 
         setText(
             "results-count",
@@ -807,147 +891,138 @@ document.addEventListener("DOMContentLoaded", () => {
                 `Líder ${index + 1}`
             );
 
+            const followersRaw = getFirst(
+                leader,
+                ["followers", "related_markets", "similar_markets", "children"],
+                []
+            );
+            const followers = Array.isArray(followersRaw) ? followersRaw : [];
+            const direction = directionInfo(leader);
+            const returnPct = Number(leader.return_pct);
+            const returnClass = Number.isFinite(returnPct) && returnPct < 0
+                ? "text-rose-400"
+                : "text-emerald-400";
+
             const card = createElement(
                 "article",
                 "rounded-lg border border-slate-800 bg-slate-900/70 p-3 text-xs"
             );
 
-            card.appendChild(
-                createElement(
-                    "h3",
-                    "mb-2 font-bold text-sky-400",
-                    `Líder ${String(index + 1).padStart(2, "0")} — ${symbol}`
-                )
+            const header = createElement(
+                "div",
+                "mb-3 flex items-center justify-between"
             );
+            header.appendChild(createElement(
+                "h3",
+                "text-sm font-bold text-white",
+                symbol
+            ));
+            header.appendChild(createElement(
+                "span",
+                `text-sm ${direction.className}`,
+                direction.arrow
+            ));
+            card.appendChild(header);
 
-            const score = getFirst(
-                leader,
-                ["score", "leader_score", "similarity", "similarity_pct"],
-                null
+            const metrics = createElement(
+                "div",
+                "mb-3 grid grid-cols-3 gap-x-2 gap-y-3 border-b border-slate-800 pb-3"
             );
+            metrics.appendChild(metricBlock(
+                "Movimento",
+                formatSignedPercent(leader.return_pct),
+                returnClass
+            ));
+            metrics.appendChild(metricBlock(
+                "Score",
+                formatNumber(getFirst(leader, ["score", "leader_score"], null), 1)
+            ));
+            metrics.appendChild(metricBlock(
+                "Força",
+                formatNumber(leader.strength, 1)
+            ));
+            metrics.appendChild(metricBlock(
+                "Início",
+                formatNumber(leader.onset, 1)
+            ));
+            metrics.appendChild(metricBlock(
+                "Força inicial",
+                formatNumber(leader.early_strength, 1)
+            ));
+            metrics.appendChild(metricBlock(
+                "Seguidores",
+                followers.length
+            ));
+            card.appendChild(metrics);
 
-            if (score !== null) {
-                const similarity =
-                    "similarity" in leader ||
-                    "similarity_pct" in leader;
+            card.appendChild(createElement(
+                "p",
+                "mb-2 text-[9px] font-semibold uppercase tracking-wider text-slate-500",
+                "Seguidores"
+            ));
 
-                card.appendChild(
-                    createElement(
-                        "p",
-                        "mb-1 text-slate-300",
-                        `${similarity ? "Similaridade" : "Pontuação"}: ${
-                            similarity ? formatPercent(score) : formatNumber(score)
-                        }`
-                    )
-                );
-            }
-
-            const followers = getFirst(
-                leader,
-                [
-                    "followers",
-                    "related_markets",
-                    "similar_markets",
-                    "children"
-                ],
-                []
-            );
-
-            if (Array.isArray(followers)) {
-                card.appendChild(
-                    createElement(
-                        "p",
-                        "mb-1 font-medium text-slate-300",
-                        `Seguidores: ${followers.length}`
-                    )
-                );
-
+            if (followers.length === 0) {
+                card.appendChild(createElement(
+                    "p",
+                    "py-2 text-center text-[11px] text-slate-500",
+                    "Nenhum seguidor acima da similaridade mínima."
+                ));
+            } else {
                 followers.forEach((follower) => {
-                    const followerName =
-                        typeof follower === "object" && follower !== null
-                            ? getFirst(
-                                follower,
-                                ["symbol", "pair", "ticker", "name", "asset"],
-                                "Ativo"
-                            )
-                            : follower;
-
-                    card.appendChild(
-                        createElement(
-                            "p",
-                            "ml-2 mt-1 text-slate-400",
-                            `• ${followerName}`
-                        )
+                    const item = (follower && typeof follower === "object")
+                        ? follower
+                        : { symbol: follower };
+                    const followerName = getFirst(
+                        item,
+                        ["symbol", "pair", "ticker", "name", "asset"],
+                        "Ativo"
                     );
+                    const followerDirection = directionInfo(item);
+                    const followerReturn = Number(item.return_pct);
+                    const followerReturnClass =
+                        Number.isFinite(followerReturn) && followerReturn < 0
+                            ? "text-rose-400"
+                            : "text-emerald-400";
+
+                    const row = createElement(
+                        "div",
+                        "flex items-center justify-between gap-2 py-1"
+                    );
+                    const left = createElement(
+                        "span",
+                        "flex items-center gap-2 font-semibold text-slate-200"
+                    );
+                    left.appendChild(createElement(
+                        "span",
+                        followerDirection.className,
+                        followerDirection.arrow
+                    ));
+                    left.appendChild(createElement("span", "", followerName));
+                    row.appendChild(left);
+
+                    const right = createElement(
+                        "span",
+                        "flex items-center gap-2"
+                    );
+                    right.appendChild(createElement(
+                        "span",
+                        followerReturnClass,
+                        formatSignedPercent(item.return_pct)
+                    ));
+                    if (item.similarity !== undefined && item.similarity !== null) {
+                        right.appendChild(createElement(
+                            "span",
+                            "text-slate-400",
+                            `${formatNumber(item.similarity, 1)}%`
+                        ));
+                    }
+                    row.appendChild(right);
+                    card.appendChild(row);
                 });
             }
 
             container.appendChild(card);
         });
-    }
-
-    // =====================================================
-    // GRÁFICO
-    // =====================================================
-
-    function initializeChart() {
-        const canvas = $("marketChart");
-
-        if (!canvas || typeof Chart === "undefined") return;
-
-        const context = canvas.getContext("2d");
-
-        marketChart = new Chart(context, {
-            type: "line",
-            data: {
-                labels: [],
-                datasets: [{
-                    label: "Atividade do mercado",
-                    data: [],
-                    borderColor: "#0284c7",
-                    borderWidth: 2,
-                    backgroundColor: "rgba(2, 132, 199, 0.15)",
-                    fill: true,
-                    tension: 0.3,
-                    pointRadius: 2
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false }
-                },
-                scales: {
-                    x: {
-                        grid: { display: false },
-                        ticks: { color: "#64748b", font: { size: 10 } }
-                    },
-                    y: {
-                        grid: { color: "#1e293b" },
-                        ticks: { color: "#64748b", font: { size: 10 } }
-                    }
-                }
-            }
-        });
-    }
-
-    function updateChart(state) {
-        if (!marketChart) return;
-
-        const activity = state.activity_series;
-
-        if (!Array.isArray(activity)) return;
-
-        marketChart.data.labels = activity.map(
-            (item) => item.label ?? item.time ?? ""
-        );
-
-        marketChart.data.datasets[0].data = activity.map(
-            (item) => Number(item.value ?? item.volume ?? 0)
-        );
-
-        marketChart.update("none");
     }
 
     // =====================================================
@@ -1001,7 +1076,6 @@ document.addEventListener("DOMContentLoaded", () => {
             updateMetrics(config, state);
             updateKeyStatuses(config);
             renderResults(state);
-            updateChart(state);
 
             return state;
         } catch (error) {
@@ -1066,8 +1140,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // =====================================================
 
     async function initializeDashboard() {
-        initializeChart();
-
+        fillConfigForm({});
         await loadConfig();
         await refreshState();
 

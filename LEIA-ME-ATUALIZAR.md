@@ -24,6 +24,14 @@ investimento, não garante resultado e mercado envolve risco real.
 - O `Procfile` foi corrigido para `web: gunicorn app:app`
   (antes estava `app:application`, que não existe no código).
 
+- A tela online mostra as mesmas informações da versão local por líder
+  (movimento, score, força, início, força inicial e seguidores com
+  movimento e similaridade), o rodapé de informações do sistema, o
+  contador de chaves configuradas e a configuração pré-preenchida.
+  Nesta atualização de tela, **não** crie banco novo nem recoloque as
+  chaves: substitua os arquivos, rode o `atualizar.bat` e o banco e as
+  chaves já salvos no Render continuam valendo.
+
 ## Estrutura final esperada da pasta do repositório
 
 ```text
