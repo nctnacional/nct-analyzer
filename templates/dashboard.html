@@ -39,7 +39,7 @@
             </div>
             <div>
                 <h1 class="font-bold text-sm tracking-wider text-white">NCT <span class="text-sky-400">ANALYZER V2</span></h1>
-                <p class="text-[10px] text-slate-400 uppercase tracking-widest">Market Intelligence</p>
+                <p class="text-[11px] font-medium text-slate-300 uppercase tracking-wide">Market Intelligence</p>
             </div>
         </div>
 
@@ -71,7 +71,7 @@
         <!-- COLUNA ESQUERDA: CONFIGURAÇÕES DA ANÁLISE -->
         <aside class="w-full lg:w-80 bg-[#0c1220] border-b lg:border-b-0 lg:border-r border-slate-800/80 p-4 sm:p-5 flex flex-col shrink-0 lg:overflow-y-auto">
             <div>
-                <div class="flex items-center gap-2 mb-4 text-xs font-bold text-sky-400 uppercase tracking-wider">
+                <div class="flex items-center gap-2 mb-4 text-[13px] font-bold text-sky-400 uppercase tracking-wide">
                     <span>⚙</span> Configuração da Análise
                 </div>
                 <p class="text-[11px] text-slate-400 mb-6">Ajuste os parâmetros do algoritmo em tempo real.</p>
@@ -80,7 +80,7 @@
 
                 <form id="config-form" class="space-y-4">
                     <div>
-                        <label class="block text-xs font-medium text-slate-400 mb-1">Timeframe</label>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Timeframe</label>
                         <select id="timeframe" name="timeframe" class="w-full bg-[#1e293b] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-sky-500">
                             <option value="1min">1 minuto</option>
                             <option value="5min" selected>5 minutos</option>
@@ -91,27 +91,27 @@
                     </div>
 
                     <div>
-                        <label class="block text-xs font-medium text-slate-400 mb-1">Janela de candles</label>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Janela de candles</label>
                         <input id="window_candles" type="number" name="window_candles" min="2" class="w-full bg-[#1e293b] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-sky-500" value="24">
                     </div>
 
                     <div>
-                        <label class="block text-xs font-medium text-slate-400 mb-1">Nº de líderes</label>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Nº de líderes</label>
                         <input id="leaders" type="number" name="leaders" min="1" class="w-full bg-[#1e293b] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-sky-500" value="4">
                     </div>
 
                     <div>
-                        <label class="block text-xs font-medium text-slate-400 mb-1">Seguidores por líder</label>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Seguidores por líder</label>
                         <input id="followers_per_leader" type="number" name="followers_per_leader" min="1" class="w-full bg-[#1e293b] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-sky-500" value="6">
                     </div>
 
                     <div>
-                        <label class="block text-xs font-medium text-slate-400 mb-1">Mínimo de similaridade (%)</label>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Mínimo de similaridade (%)</label>
                         <input id="min_similarity" type="number" name="min_similarity" min="0" max="100" class="w-full bg-[#1e293b] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-sky-500" value="70">
                     </div>
 
                     <div>
-                        <label class="block text-xs font-medium text-slate-400 mb-1">Atualização automática (segundos)</label>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Atualização automática (segundos)</label>
                         <input id="update_seconds" type="number" name="update_seconds" min="30" class="w-full bg-[#1e293b] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-sky-500" value="240">
                     </div>
 
@@ -143,45 +143,45 @@
                     <!-- Controle de Análise -->
                     <div class="bg-[#0f172a] border border-slate-800/80 rounded-xl p-3 flex flex-col justify-between min-h-[90px]">
                         <div class="flex items-center justify-between mb-1">
-                            <span class="text-[11px] font-medium text-slate-400">Controle da Análise</span>
+                            <span class="text-[13px] font-semibold text-slate-300">Controle da Análise</span>
                             <span id="statusDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
                         </div>
                         <p id="statusText" class="text-xs font-bold text-white mb-2">Desligada</p>
                         <div class="flex gap-2">
-                            <button id="start-analysis" type="button" aria-pressed="false" class="flex-1 py-1 rounded bg-slate-700/60 hover:bg-slate-600 text-slate-300 font-semibold text-[10px] cursor-pointer transition">INICIAR</button>
-                            <button id="stop-analysis" type="button" disabled aria-pressed="true" class="flex-1 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-semibold text-[10px] shadow-lg shadow-rose-600/30 ring-1 ring-rose-400/60 cursor-not-allowed transition">DESLIGADO</button>
+                            <button id="start-analysis" type="button" aria-pressed="false" class="flex-1 py-1 rounded bg-slate-700/60 hover:bg-slate-600 text-slate-300 font-semibold text-xs cursor-pointer transition">INICIAR</button>
+                            <button id="stop-analysis" type="button" disabled aria-pressed="true" class="flex-1 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs shadow-lg shadow-rose-600/30 ring-1 ring-rose-400/60 cursor-not-allowed transition">DESLIGADO</button>
                         </div>
                     </div>
 
                     <!-- Status de Execução -->
                     <div class="bg-[#0f172a] border border-slate-800/80 rounded-xl p-3 flex flex-col justify-between min-h-[90px]">
                         <div class="flex items-center justify-between mb-1">
-                            <span class="text-[11px] font-medium text-slate-400">Execução</span>
+                            <span class="text-[13px] font-semibold text-slate-300">Execução</span>
                             <svg class="w-3.5 h-3.5 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                         </div>
                         <p id="system-analysis-status" class="text-xs font-bold text-white truncate">—</p>
-                        <p class="text-[9px] text-slate-500">Última: <span id="lastUpdate">—</span></p>
-                        <p class="text-[9px] text-slate-500">Próxima: <span id="nextUpdate">—</span></p>
+                        <p class="text-[11px] leading-normal text-slate-400">Última: <span id="lastUpdate">—</span></p>
+                        <p class="text-[11px] leading-normal text-slate-400">Próxima: <span id="nextUpdate">—</span></p>
                     </div>
 
                     <!-- Líderes e Seguidores -->
                     <div class="bg-[#0f172a] border border-slate-800/80 rounded-xl p-3 flex flex-col justify-between min-h-[90px]">
                         <div class="flex items-center justify-between mb-1">
-                            <span class="text-[11px] font-medium text-slate-400">Líderes / Seguidores</span>
+                            <span class="text-[13px] font-semibold text-slate-300">Líderes / Seguidores</span>
                             <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
                         </div>
                         <p class="text-sm font-bold text-white"><span id="metric-leaders">0</span> / <span id="metric-followers">0</span></p>
-                        <p class="text-[9px] text-slate-500">Simil: <span id="metric-similarity">80%</span></p>
+                        <p class="text-[11px] leading-normal text-slate-400">Simil: <span id="metric-similarity">80%</span></p>
                     </div>
 
                     <!-- Chaves Ativas -->
                     <div class="bg-[#0f172a] border border-slate-800/80 rounded-xl p-3 flex flex-col justify-between min-h-[90px]">
                         <div class="flex items-center justify-between mb-1">
-                            <span class="text-[11px] font-medium text-slate-400">Chaves Ativas</span>
+                            <span class="text-[13px] font-semibold text-slate-300">Chaves Ativas</span>
                             <svg class="w-3.5 h-3.5 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 0121 9z"></path></svg>
                         </div>
                         <p id="metric-keys" class="text-sm font-bold text-white">0 / 4</p>
-                        <p class="text-[9px] text-slate-500">APIs configuradas</p>
+                        <p class="text-[11px] leading-normal text-slate-400">APIs configuradas</p>
                     </div>
 
                 </div>
@@ -192,7 +192,7 @@
                         <h3 class="text-xs font-bold text-white flex items-center gap-2">
                             <span>🔑</span> Chaves de API Individuais
                         </h3>
-                        <button id="test-all-keys" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-medium transition">
+                        <button id="test-all-keys" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium transition">
                             TESTAR TODAS
                         </button>
                     </div>
@@ -203,52 +203,52 @@
                         <!-- Slot 1 -->
                         <div class="bg-[#141e33] border border-slate-800 rounded-lg p-2.5 flex flex-col justify-between">
                             <div class="flex items-center justify-between mb-1">
-                                <span class="text-[10px] font-bold text-slate-300">API 01</span>
-                                <span id="key-status-1" class="text-[9px] text-slate-500">—</span>
+                                <span class="text-xs font-bold text-slate-200">API 01</span>
+                                <span id="key-status-1" class="text-[11px] leading-normal text-slate-400">—</span>
                             </div>
                             <input id="api-key-1" type="password" placeholder="Chave 01" class="w-full bg-[#090d16] border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-200 mb-2 outline-none focus:border-sky-500">
                             <div class="flex gap-1">
-                                <button type="button" data-test-key="1" class="flex-1 py-1 rounded bg-slate-800 text-slate-300 text-[10px] font-medium hover:bg-slate-700 transition">Testar</button>
-                                <button type="button" data-save-key="1" class="flex-1 py-1 rounded bg-sky-600 text-white text-[10px] font-medium hover:bg-sky-500 transition">Salvar</button>
+                                <button type="button" data-test-key="1" class="flex-1 py-1 rounded bg-slate-800 text-slate-300 text-[11px] font-medium hover:bg-slate-700 transition">Testar</button>
+                                <button type="button" data-save-key="1" class="flex-1 py-1 rounded bg-sky-600 text-white text-[11px] font-medium hover:bg-sky-500 transition">Salvar</button>
                             </div>
                         </div>
 
                         <!-- Slot 2 -->
                         <div class="bg-[#141e33] border border-slate-800 rounded-lg p-2.5 flex flex-col justify-between">
                             <div class="flex items-center justify-between mb-1">
-                                <span class="text-[10px] font-bold text-slate-300">API 02</span>
-                                <span id="key-status-2" class="text-[9px] text-slate-500">—</span>
+                                <span class="text-xs font-bold text-slate-200">API 02</span>
+                                <span id="key-status-2" class="text-[11px] leading-normal text-slate-400">—</span>
                             </div>
                             <input id="api-key-2" type="password" placeholder="Chave 02" class="w-full bg-[#090d16] border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-200 mb-2 outline-none focus:border-sky-500">
                             <div class="flex gap-1">
-                                <button type="button" data-test-key="2" class="flex-1 py-1 rounded bg-slate-800 text-slate-300 text-[10px] font-medium hover:bg-slate-700 transition">Testar</button>
-                                <button type="button" data-save-key="2" class="flex-1 py-1 rounded bg-sky-600 text-white text-[10px] font-medium hover:bg-sky-500 transition">Salvar</button>
+                                <button type="button" data-test-key="2" class="flex-1 py-1 rounded bg-slate-800 text-slate-300 text-[11px] font-medium hover:bg-slate-700 transition">Testar</button>
+                                <button type="button" data-save-key="2" class="flex-1 py-1 rounded bg-sky-600 text-white text-[11px] font-medium hover:bg-sky-500 transition">Salvar</button>
                             </div>
                         </div>
 
                         <!-- Slot 3 -->
                         <div class="bg-[#141e33] border border-slate-800 rounded-lg p-2.5 flex flex-col justify-between">
                             <div class="flex items-center justify-between mb-1">
-                                <span class="text-[10px] font-bold text-slate-300">API 03</span>
-                                <span id="key-status-3" class="text-[9px] text-slate-500">—</span>
+                                <span class="text-xs font-bold text-slate-200">API 03</span>
+                                <span id="key-status-3" class="text-[11px] leading-normal text-slate-400">—</span>
                             </div>
                             <input id="api-key-3" type="password" placeholder="Chave 03" class="w-full bg-[#090d16] border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-200 mb-2 outline-none focus:border-sky-500">
                             <div class="flex gap-1">
-                                <button type="button" data-test-key="3" class="flex-1 py-1 rounded bg-slate-800 text-slate-300 text-[10px] font-medium hover:bg-slate-700 transition">Testar</button>
-                                <button type="button" data-save-key="3" class="flex-1 py-1 rounded bg-sky-600 text-white text-[10px] font-medium hover:bg-sky-500 transition">Salvar</button>
+                                <button type="button" data-test-key="3" class="flex-1 py-1 rounded bg-slate-800 text-slate-300 text-[11px] font-medium hover:bg-slate-700 transition">Testar</button>
+                                <button type="button" data-save-key="3" class="flex-1 py-1 rounded bg-sky-600 text-white text-[11px] font-medium hover:bg-sky-500 transition">Salvar</button>
                             </div>
                         </div>
 
                         <!-- Slot 4 -->
                         <div class="bg-[#141e33] border border-slate-800 rounded-lg p-2.5 flex flex-col justify-between">
                             <div class="flex items-center justify-between mb-1">
-                                <span class="text-[10px] font-bold text-slate-300">API 04</span>
-                                <span id="key-status-4" class="text-[9px] text-slate-500">—</span>
+                                <span class="text-xs font-bold text-slate-200">API 04</span>
+                                <span id="key-status-4" class="text-[11px] leading-normal text-slate-400">—</span>
                             </div>
                             <input id="api-key-4" type="password" placeholder="Chave 04" class="w-full bg-[#090d16] border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-200 mb-2 outline-none focus:border-sky-500">
                             <div class="flex gap-1">
-                                <button type="button" data-test-key="4" class="flex-1 py-1 rounded bg-slate-800 text-slate-300 text-[10px] font-medium hover:bg-slate-700 transition">Testar</button>
-                                <button type="button" data-save-key="4" class="flex-1 py-1 rounded bg-sky-600 text-white text-[10px] font-medium hover:bg-sky-500 transition">Salvar</button>
+                                <button type="button" data-test-key="4" class="flex-1 py-1 rounded bg-slate-800 text-slate-300 text-[11px] font-medium hover:bg-slate-700 transition">Testar</button>
+                                <button type="button" data-save-key="4" class="flex-1 py-1 rounded bg-sky-600 text-white text-[11px] font-medium hover:bg-sky-500 transition">Salvar</button>
                             </div>
                         </div>
                     </div>
@@ -295,7 +295,7 @@
                 <!-- LÍDERES E SEGUIDORES (mesmas informações da versão local) -->
                 <div class="bg-[#0f172a] border border-slate-800/80 rounded-xl p-4">
                     <div class="flex items-center justify-between mb-3">
-                        <h3 class="text-xs font-bold text-white uppercase tracking-wider">Líderes e Seguidores</h3>
+                        <h3 class="text-[13px] font-bold text-white uppercase tracking-wide">Líderes e Seguidores</h3>
                         <span id="results-count" class="text-xs text-sky-400 font-semibold">0 resultados</span>
                     </div>
                     <div id="results-area" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
@@ -307,34 +307,34 @@
 
                 <!-- INFORMAÇÕES DO SISTEMA (igual à versão local) -->
                 <div class="bg-[#0f172a] border border-slate-800/80 rounded-xl p-4">
-                    <h3 class="text-xs font-bold text-sky-400 uppercase tracking-wider mb-3">Informações do Sistema</h3>
+                    <h3 class="text-[13px] font-bold text-sky-400 uppercase tracking-wide mb-3">Informações do Sistema</h3>
                     <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
                         <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-3">
-                            <p class="text-[9px] uppercase tracking-wider text-slate-500">Status</p>
-                            <p id="sys-status" class="text-xs font-semibold text-white">—</p>
+                            <p class="mb-0.5 text-[11px] font-semibold uppercase leading-snug tracking-normal text-slate-300">Status</p>
+                            <p id="sys-status" class="text-[13px] font-semibold leading-snug text-white">—</p>
                         </div>
                         <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-3">
-                            <p class="text-[9px] uppercase tracking-wider text-slate-500">Pares analisados</p>
-                            <p id="sys-pairs" class="text-xs font-semibold text-white">—</p>
+                            <p class="mb-0.5 text-[11px] font-semibold uppercase leading-snug tracking-normal text-slate-300">Pares analisados</p>
+                            <p id="sys-pairs" class="text-[13px] font-semibold leading-snug text-white">—</p>
                         </div>
                         <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-3">
-                            <p class="text-[9px] uppercase tracking-wider text-slate-500">Timeframe</p>
-                            <p id="sys-timeframe" class="text-xs font-semibold text-white">5min</p>
+                            <p class="mb-0.5 text-[11px] font-semibold uppercase leading-snug tracking-normal text-slate-300">Timeframe</p>
+                            <p id="sys-timeframe" class="text-[13px] font-semibold leading-snug text-white">5min</p>
                         </div>
                         <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-3">
-                            <p class="text-[9px] uppercase tracking-wider text-slate-500">Janela</p>
-                            <p id="sys-window" class="text-xs font-semibold text-white">24</p>
+                            <p class="mb-0.5 text-[11px] font-semibold uppercase leading-snug tracking-normal text-slate-300">Janela</p>
+                            <p id="sys-window" class="text-[13px] font-semibold leading-snug text-white">24</p>
                         </div>
                         <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-3">
-                            <p class="text-[9px] uppercase tracking-wider text-slate-500">Similaridade mínima</p>
-                            <p id="sys-similarity" class="text-xs font-semibold text-white">70%</p>
+                            <p class="mb-0.5 text-[11px] font-semibold uppercase leading-snug tracking-normal text-slate-300">Similaridade mínima</p>
+                            <p id="sys-similarity" class="text-[13px] font-semibold leading-snug text-white">70%</p>
                         </div>
                     </div>
                 </div>
             </div>
 
             <!-- RODAPÉ SOCIAL -->
-            <footer class="mt-6 pt-4 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
+            <footer class="mt-6 pt-4 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
                 <p>© 2026 NACIONAL_CENTRO_TECNICO — Todos os direitos reservados.</p>
                 
                 <div class="flex items-center gap-3">

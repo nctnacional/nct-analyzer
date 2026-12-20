@@ -171,3 +171,6 @@ valores em nenhum arquivo nem no GitHub):
 - Cada varredura usa 6 pares; no plano gratuito da Twelve Data isso
   respeita o limite por minuto, mas o limite diário da chave continua
   valendo. Cadastrar mais de uma chave ajuda na troca automática.
+- Rótulos dos cartões (MOVIMENTO, SCORE, FORÇA, INÍCIO, FORÇA INICIAL,
+  SEGUIDORES, SIMILARIDADE) mais legíveis: aumento moderado de tamanho,
+  cor mais clara e espaçamento corrigido, sem mudar o layout.

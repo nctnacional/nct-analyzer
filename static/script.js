@@ -318,7 +318,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
                 if (statusSpan && statusSpan.textContent !== "Conectada ✓" && statusSpan.textContent !== "Falhou ✗") {
                     statusSpan.textContent = "Configurada ✓";
-                    statusSpan.className = "text-[9px] text-emerald-400 font-semibold";
+                    statusSpan.className = "text-[11px] text-emerald-300 font-semibold";
                 }
             }
         }
@@ -509,7 +509,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (statusSpan) {
             statusSpan.textContent = "A testar...";
-            statusSpan.className = "text-[9px] text-sky-400 font-semibold";
+            statusSpan.className = "text-[11px] text-sky-300 font-semibold";
         }
 
         setLoading(button, true, "Testando...");
@@ -523,7 +523,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (response.success && response.test_success) {
                 if (statusSpan) {
                     statusSpan.textContent = "Conectada ✓";
-                    statusSpan.className = "text-[9px] text-emerald-400 font-semibold";
+                    statusSpan.className = "text-[11px] text-emerald-300 font-semibold";
                 }
                 showMessage(
                     "key-results",
@@ -533,7 +533,7 @@ document.addEventListener("DOMContentLoaded", () => {
             } else {
                 if (statusSpan) {
                     statusSpan.textContent = "Falhou ✗";
-                    statusSpan.className = "text-[9px] text-rose-400 font-semibold";
+                    statusSpan.className = "text-[11px] text-rose-300 font-semibold";
                 }
                 showMessage(
                     "key-results",
@@ -547,7 +547,7 @@ document.addEventListener("DOMContentLoaded", () => {
         } catch (error) {
             if (statusSpan) {
                 statusSpan.textContent = "Falhou ✗";
-                statusSpan.className = "text-[9px] text-rose-400 font-semibold";
+                statusSpan.className = "text-[11px] text-rose-300 font-semibold";
             }
             showMessage(
                 "key-results",
@@ -859,12 +859,12 @@ document.addEventListener("DOMContentLoaded", () => {
         const block = createElement("div", "");
         block.appendChild(createElement(
             "div",
-            "text-[9px] uppercase tracking-wider text-slate-500",
+            "mb-0.5 text-[11px] font-semibold uppercase leading-snug tracking-normal text-slate-300",
             label
         ));
         block.appendChild(createElement(
             "div",
-            `text-xs font-semibold ${valueClass}`,
+            `text-[13px] font-semibold leading-snug ${valueClass}`,
             value
         ));
         return block;
@@ -930,7 +930,7 @@ document.addEventListener("DOMContentLoaded", () => {
             container.appendChild(
                 createElement(
                     "div",
-                    "col-span-full rounded-lg border border-slate-800 bg-slate-900/70 p-4 text-xs text-slate-400",
+                    "col-span-full rounded-lg border border-slate-800 bg-slate-900/70 p-4 text-sm leading-normal text-slate-300",
                     message
                 )
             );
@@ -1015,14 +1015,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
             card.appendChild(createElement(
                 "p",
-                "mb-2 text-[9px] font-semibold uppercase tracking-wider text-slate-500",
+                "mb-2 text-[11px] font-semibold uppercase leading-snug tracking-normal text-slate-300",
                 "Seguidores"
             ));
 
             if (followers.length === 0) {
                 card.appendChild(createElement(
                     "p",
-                    "py-2 text-center text-[11px] text-slate-500",
+                    "py-2 text-center text-xs leading-normal text-slate-400",
                     "Nenhum seguidor acima da similaridade mínima."
                 ));
             } else {
@@ -1071,7 +1071,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         right.appendChild(metricBlock(
                             "SIMILARIDADE",
                             `${formatNumber(item.similarity, 1)}%`,
-                            "text-slate-400"
+                            "text-slate-200"
                         ));
                     }
                     row.appendChild(right);
