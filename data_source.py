@@ -1,4 +1,6 @@
+import hashlib
 import os
+import threading
 import time
 import logging
 import requests
@@ -10,6 +12,28 @@ except Exception:
     pass
 
 logger = logging.getLogger(__name__)
+
+# Cooldown de chaves em memória do processo: {(escopo, hash_da_chave): expira_em}
+# Escopo = user_id na versão online (cada usuário só pula as próprias chaves).
+# Só o hash da chave é guardado, nunca o valor. Reiniciar o serviço zera.
+_key_cooldowns = {}
+_key_cooldowns_lock = threading.Lock()
+
+# Limite por minuto/quota: pula a chave por um tempo e usa a próxima.
+COOLDOWN_SECONDS = 15 * 60
+# Mensagem indicando limite diário: pula por mais tempo.
+COOLDOWN_DAILY_SECONDS = 6 * 60 * 60
+
+
+def _key_hash(key):
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def clear_key_cooldowns(scope):
+    """Limpa o cooldown de um usuário (ex.: ao salvar/remover chave)."""
+    with _key_cooldowns_lock:
+        for registry_key in [k for k in _key_cooldowns if k[0] == scope]:
+            del _key_cooldowns[registry_key]
 
 
 class TwelveDataSource:
@@ -23,8 +47,11 @@ class TwelveDataSource:
 
     BASE_URL = "https://api.twelvedata.com"
 
-    def __init__(self, api_keys=None, timeout=20):
+    def __init__(self, api_keys=None, timeout=20, user_id=None):
         self.timeout = timeout
+        # Escopo do cooldown: usuário na versão online, "local" fora dela.
+        self.cooldown_scope = user_id if user_id is not None else "local"
+        self._bypass_cooldown = False
         if api_keys is None:
             api_keys = self._load_api_keys()
         self.api_keys = list(dict.fromkeys(
@@ -149,6 +176,78 @@ class TwelveDataSource:
 
 
         return True
+
+    # ============================================================
+    # COOLDOWN: LEMBRA QUAL CHAVE JÁ BATEU NO LIMITE
+    # ============================================================
+
+    def _cooldown_expiry(self, key):
+        with _key_cooldowns_lock:
+            return _key_cooldowns.get((self.cooldown_scope, _key_hash(key)))
+
+    def _mark_cooldown(self, key, seconds):
+        if not seconds:
+            return
+        with _key_cooldowns_lock:
+            _key_cooldowns[(self.cooldown_scope, _key_hash(key))] = (
+                time.monotonic() + seconds
+            )
+
+    def _clear_cooldown(self, key):
+        with _key_cooldowns_lock:
+            _key_cooldowns.pop((self.cooldown_scope, _key_hash(key)), None)
+
+    def _attempt_order(self):
+        """Ordem de tentativa: chaves livres primeiro, cooldown por último.
+
+        Assim, se a API 01 acabou numa coleta, a próxima coleta começa
+        direto na API 02. Se todas estiverem em cooldown, tenta mesmo
+        assim, começando pela que expira antes (não trava a análise).
+        """
+        total = len(self.api_keys)
+        rotated = [
+            (self.current_key_index + offset) % total
+            for offset in range(total)
+        ]
+        if self._bypass_cooldown:
+            return rotated
+        now = time.monotonic()
+        available = []
+        cooling = []
+        for index in rotated:
+            expiry = self._cooldown_expiry(self.api_keys[index])
+            if expiry is None or expiry <= now:
+                if expiry is not None:
+                    self._clear_cooldown(self.api_keys[index])
+                available.append(index)
+            else:
+                cooling.append((expiry, index))
+        cooling.sort()
+        return available + [index for _, index in cooling]
+
+    def _cooldown_seconds_for(self, response=None, error_data=None):
+        """Segundos de cooldown para erro de limite/quota; None se não for.
+
+        Erro de rede/timeout não entra aqui (não marca cooldown).
+        """
+        status = response.status_code if response is not None else None
+        text = ""
+        if isinstance(error_data, dict):
+            text = " ".join(
+                str(error_data.get(field, ""))
+                for field in ("status", "message", "code")
+            ).lower()
+        daily_words = ("per day", "daily", "day limit", "credits per day")
+        limit_words = (
+            "limit", "quota", "rate", "too many", "credits",
+            "api key", "apikey", "invalid api", "unauthorized",
+            "forbidden", "permission",
+        )
+        if any(word in text for word in daily_words):
+            return COOLDOWN_DAILY_SECONDS
+        if status in (401, 403, 429) or any(word in text for word in limit_words):
+            return COOLDOWN_SECONDS
+        return None
 
     # ============================================================
     # VERIFICA SE O ERRO PERMITE FAILOVER
@@ -304,35 +403,13 @@ class TwelveDataSource:
 
         last_exception = None
 
-        attempted_indexes = set()
+        # Chaves livres primeiro (pula as que já bateram no limite e
+        # estão em cooldown); cooldown só é tentado se não sobrar outra.
+        attempt_order = self._attempt_order()[:max_attempts]
 
-        for attempt in range(
-            max_attempts
-        ):
+        for attempt, key_index in enumerate(attempt_order):
 
-            key_index = (
-                self.current_key_index
-            )
-
-            # ----------------------------------------------------
-            # Evita repetir a mesma chave dentro da mesma tentativa
-            # ----------------------------------------------------
-
-            if key_index in attempted_indexes:
-
-                switched = self._switch_key()
-
-                if not switched:
-
-                    break
-
-                key_index = (
-                    self.current_key_index
-                )
-
-            attempted_indexes.add(
-                key_index
-            )
+            self.current_key_index = key_index
 
             key = self.api_keys[
                 key_index
@@ -410,16 +487,23 @@ class TwelveDataSource:
                                 "Erro retornado pela Twelve Data."
                             )
 
+                            # Limite/quota: marca cooldown para as
+                            # próximas coletas pularem esta chave.
+                            self._mark_cooldown(
+                                key,
+                                self._cooldown_seconds_for(
+                                    response=response,
+                                    error_data=data
+                                )
+                            )
 
                             if (
                                 self._should_failover(
                                     response=response,
                                     error_data=data
                                 )
-                                and attempt + 1 < max_attempts
+                                and attempt + 1 < len(attempt_order)
                             ):
-
-                                self._switch_key()
 
                                 continue
 
@@ -432,6 +516,7 @@ class TwelveDataSource:
                     # --------------------------------------------
 
                     self.last_error = None
+                    self._clear_cooldown(key)
 
                     return data
 
@@ -461,15 +546,23 @@ class TwelveDataSource:
                 # FAILOVER
                 # ------------------------------------------------
 
+                # 429/limite/quota: marca cooldown para as próximas
+                # coletas irem direto para a próxima chave.
+                self._mark_cooldown(
+                    key,
+                    self._cooldown_seconds_for(
+                        response=response,
+                        error_data=data
+                    )
+                )
+
                 if (
                     self._should_failover(
                         response=response,
                         error_data=data
                     )
-                    and attempt + 1 < max_attempts
+                    and attempt + 1 < len(attempt_order)
                 ):
-
-                    self._switch_key()
 
                     continue
 
@@ -489,14 +582,13 @@ class TwelveDataSource:
                 )
 
 
+                # Erro de rede não marca cooldown: a chave pode estar boa.
                 if (
                     self._should_failover(
                         exception=error
                     )
-                    and attempt + 1 < max_attempts
+                    and attempt + 1 < len(attempt_order)
                 ):
-
-                    self._switch_key()
 
                     time.sleep(0.5)
 
@@ -809,6 +901,9 @@ class TwelveDataSource:
         try:
             self.api_keys = keys
             self.current_key_index = 0
+            # Teste é daquela chave específica: ignora cooldown.
+            # Sucesso limpa o cooldown dela; limite marca de novo.
+            self._bypass_cooldown = True
             data = self._request(
                 "time_series",
                 params={
@@ -824,6 +919,7 @@ class TwelveDataSource:
         except Exception as error:
             return {"success": False, "message": str(error) or "Falha no teste de conexão."}
         finally:
+            self._bypass_cooldown = False
             self.api_keys = original_keys
             self.current_key_index = original_index if original_keys else 0
 

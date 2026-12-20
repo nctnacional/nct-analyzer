@@ -18,7 +18,7 @@ from flask_wtf.csrf import CSRFProtect
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.security import generate_password_hash, check_password_hash
 
-from data_source import TwelveDataSource
+from data_source import TwelveDataSource, clear_key_cooldowns
 from analyzer import analyze_market
 from extensions import db
 
@@ -284,7 +284,9 @@ def run_analysis_if_due(settings):
             db.session.commit()
             return "erro"
         pairs = _scan_pairs(settings)
-        ds = TwelveDataSource(api_keys=keys)
+        # user_id = escopo do cooldown: chave que bateu no limite é
+        # pulada nas próximas coletas deste usuário até o cooldown expirar.
+        ds = TwelveDataSource(api_keys=keys, user_id=settings.user_id)
         data = ds.get_candles_batch(
             symbols=pairs,
             interval=settings.timeframe,
@@ -521,6 +523,8 @@ def save_api_key(key_num):
         db.session.rollback()
         app.logger.exception("Falha ao salvar a chave %s.", key_num)
         return api_error("Não foi possível salvar a chave.", 500)
+    # Chave nova/trocada: limpa o cooldown para ela ser tentada de novo.
+    clear_key_cooldowns(current_user.id)
     return jsonify({"success": True, "message": f"Chave 0{key_num} salva com sucesso!"})
 
 
@@ -539,7 +543,7 @@ def test_one_key(key_num):
         return jsonify({"success": True, "key_number": key_num, "configured": False, "test_success": False, "message": "Chave não configurada ou não informada."})
     
     try:
-        result = TwelveDataSource(api_keys=[key]).test_connection()
+        result = TwelveDataSource(api_keys=[key], user_id=current_user.id).test_connection()
         if not isinstance(result, dict):
             result = {"success": bool(result), "message": "Teste concluído."}
         return jsonify({"success": True, "key_number": key_num, "configured": True, "test_success": bool(result.get("success")), "masked_key": mask_secret(key), "message": str(result.get("message", "Teste concluído."))})
@@ -565,7 +569,7 @@ def test_all_api_keys():
             results.append({"key_number": number, "configured": False, "success": False, "message": "Chave não configurada ou não pôde ser descriptografada."})
             continue
         try:
-            result = TwelveDataSource(api_keys=[key]).test_connection()
+            result = TwelveDataSource(api_keys=[key], user_id=current_user.id).test_connection()
             if not isinstance(result, dict):
                 result = {"success": bool(result), "message": "Teste concluído."}
             results.append({"key_number": number, "configured": True, "success": bool(result.get("success")), "masked_key": mask_secret(key), "message": str(result.get("message", "Teste concluído."))})
@@ -588,6 +592,7 @@ def delete_api_key(key_num):
         db.session.rollback()
         app.logger.exception("Falha ao remover a chave %s.", key_num)
         return api_error("Não foi possível remover a chave.", 500)
+    clear_key_cooldowns(current_user.id)
     return jsonify({"success": True, "message": f"Chave 0{key_num} removida."})
 
 
